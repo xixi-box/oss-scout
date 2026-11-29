@@ -107,6 +107,26 @@ def test_openai_run_uses_native_provider_and_medium(monkeypatch):
     assert client.run("openai/gpt-6.2-sol#medium", "prompt") == (True, "OK")
 
 
+def test_openai_api_validation_uses_proxy_aware_transport_without_redirects(monkeypatch):
+    from types import SimpleNamespace
+    from scout_v2 import console_models as cm
+
+    def opener(handler):
+        assert handler.redirect_request(None, None, 302, "", {}, "https://example.com") is None
+
+        def request(req, *, timeout):
+            assert req.full_url == "https://api.openai.com/v1/models/gpt-6.2-sol"
+            assert req.get_header("Authorization") == "Bearer test-fixture"
+            assert timeout == 8
+            raise cm.urllib.error.HTTPError(req.full_url, 401, "test-fixture", {}, None)
+        return SimpleNamespace(open=request)
+
+    monkeypatch.setattr(cm.urllib.request, "build_opener", opener)
+    profile = {**cm.OPENAI_DEFAULTS, "opencode_openai_key": "test-fixture"}
+    with pytest.raises(ValueError, match=r"^OpenAI 模型访问验证失败（HTTP 401）。$"):
+        cm.verify_openai_model(profile)
+
+
 class TestOpenCodeClient:
     def _client_with_stdout(self, stdout, rc=0, stderr=""):
         import scout_v2.workers.opencode_client as oc
