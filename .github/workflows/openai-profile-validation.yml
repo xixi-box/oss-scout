@@ -1,0 +1,54 @@
+name: OpenAI profile validation
+run-name: OpenAI profile ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      model:
+        required: true
+        type: string
+      variant:
+        type: string
+      credential_sha256:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'xixi-box/oss-scout' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install OpenCode CLI and smoke-test dependencies
+        run: |
+          set -euo pipefail
+          pip install pyyaml
+          curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Test the requested model and reasoning with OpenCode
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_OPENAI_VALIDATION_KEY }}
+          VALIDATE_MODEL: ${{ inputs.model }}
+          VALIDATE_VARIANT: ${{ inputs.variant }}
+          VALIDATE_KEY_SHA256: ${{ inputs.credential_sha256 }}
+          VALIDATE_RESULT: ${{ runner.temp }}/result.json
+          PYTHONPATH: ${{ github.workspace }}
+        run: python scripts/verify_openai_profile.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openai-validation-result
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: ignore
+          retention-days: 1

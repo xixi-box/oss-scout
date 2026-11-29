@@ -4,8 +4,6 @@ import os
 import re
 import subprocess
 import tempfile
-import urllib.error
-import urllib.request
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -138,27 +136,6 @@ def openai_profile_error(profile: dict) -> str:
     if not key or len(key) > 512 or not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
         return "请填写有效的 OpenAI API 密钥。"
     return ""
-
-
-def verify_openai_model(profile: dict) -> None:
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-
-    request = urllib.request.Request(
-        OPENAI_BASE + "/models/" + profile["opencode_openai_model"],
-        headers={"Authorization": "Bearer " + profile["opencode_openai_key"]})
-    try:
-        # Use the controller's configured HTTPS proxy, while keeping the bearer header on OpenAI.
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=8) as response:
-            status = response.status
-    except urllib.error.HTTPError as exc:
-        status = exc.code
-        exc.close()
-    except (OSError, ValueError):
-        raise RuntimeError("OpenAI 模型访问验证暂时失败。") from None
-    if status != 200:
-        raise ValueError(f"OpenAI 模型访问验证失败（HTTP {status}）。")
 
 
 def rotate_opencode_key(root: Path, key: str, *, secret: str = "OPENCODE_API_KEY") -> None:

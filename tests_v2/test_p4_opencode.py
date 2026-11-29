@@ -30,10 +30,14 @@ def test_openai_profile_switch_is_atomic(tmp_path, monkeypatch):
     from scout_v2.schemas import Job
     from scout_v2.workers.repair import _ensure_opencode_auth
 
-    verified, rotated = [], []
-    monkeypatch.setattr(fm, "verify_openai_model", lambda profile: verified.append(profile.copy()))
-    monkeypatch.setattr(fm, "rotate_opencode_key",
+    from scout_v2 import openai_validation as validation
+
+    rotated = []
+    completed = {"value": False}
+    monkeypatch.setattr(validation, "rotate_opencode_key",
                         lambda root, key, *, secret: rotated.append((key, secret)))
+    monkeypatch.setattr(validation, "_dispatch", lambda profile, token: 123)
+    monkeypatch.setattr(validation.time, "time", lambda: 120 if completed["value"] else 100)
     go = {"opencode_provider": "go", "repair_model": "opencode-go/example",
           "opencode_key": "go-test-fixture", "opencode_variant": "low"}
     effective = {**cm.OPENAI_DEFAULTS, **go}
@@ -44,24 +48,30 @@ def test_openai_profile_switch_is_atomic(tmp_path, monkeypatch):
 
     remote.update({"OpenAI API 密钥": "api-test-fixture", "OpenAI Base URL": "https://example.com/v1"})
     _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
-    assert "Base URL" in error and values == go and not verified and not rotated
+    assert "Base URL" in error and values == go and not rotated
 
     remote["OpenAI Base URL"] = cm.OPENAI_BASE
-    with monkeypatch.context() as failed:
-        def denied(_):
-            raise ValueError("HTTP 401")
-        failed.setattr(fm, "verify_openai_model", denied)
-        _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
-        assert "401" in error and values == go and not rotated
-    with monkeypatch.context() as failed:
-        def denied_secret(*args, **kwargs):
-            raise RuntimeError("GitHub secret write failed")
-        failed.setattr(fm, "rotate_opencode_key", denied_secret)
-        _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
-        assert "secret write failed" in error and values == go
+    _, status = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert "待校验" in status
+    assert values["opencode_provider"] == "go" and not rotated
+    token = values[validation.STATE]["token"]
+    _, status = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert "Actions #123" in status
+    assert rotated == [("api-test-fixture", validation.STAGING_SECRET)]
+    def github(*args):
+        assert args[-1].endswith("/123")
+        return json.dumps({"display_title": f"OpenAI profile {token}", "head_branch": "main",
+                           "event": "workflow_dispatch", "path": ".github/workflows/" + validation.WORKFLOW,
+                           "status": "completed" if completed["value"] else "in_progress",
+                           "conclusion": "success" if completed["value"] else None})
+    monkeypatch.setattr(validation, "_gh", github)
+    _, status = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert "校验中" in status and values["opencode_provider"] == "go"
+    completed["value"] = True
     desired, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
     assert not error and desired["OpenAI 模型名"] == "gpt-6.2-sol"
-    assert rotated == [("api-test-fixture", cm.OPENAI_SECRET)]
+    assert rotated[-1] == ("api-test-fixture", cm.OPENAI_SECRET)
+    assert validation.STATE not in values
     assert values["opencode_key"] == go["opencode_key"]
     cm.write_models(tmp_path, values)
     assert "opencode_openai_key" not in cm.public_models(tmp_path)
@@ -81,9 +91,8 @@ def test_openai_profile_switch_is_atomic(tmp_path, monkeypatch):
 
     effective = dict(values)
     remote = {**desired, "OpenCode 服务商": "OpenCode Go"}
-    verified.clear()
     _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, last.copy(), last)
-    assert not error and not verified
+    assert not error and len(rotated) == 2
     cm.write_models(tmp_path, values)
     assert cm.repair_model_selector(tmp_path) == "opencode-go/example#low"
     assert values["opencode_openai_key"] == "api-test-fixture"
@@ -107,24 +116,64 @@ def test_openai_run_uses_native_provider_and_medium(monkeypatch):
     assert client.run("openai/gpt-6.2-sol#medium", "prompt") == (True, "OK")
 
 
-def test_openai_api_validation_uses_proxy_aware_transport_without_redirects(monkeypatch):
-    from types import SimpleNamespace
-    from scout_v2 import console_models as cm
+def test_hosted_validation_does_not_promote_failed_or_superseded_key(tmp_path, monkeypatch):
+    from scout_v2 import console_models as cm, openai_validation as validation
 
-    def opener(handler):
-        assert handler.redirect_request(None, None, 302, "", {}, "https://example.com") is None
+    rotated = []
+    monkeypatch.setattr(validation, "rotate_opencode_key", lambda root, key, *, secret: rotated.append(secret))
+    monkeypatch.setattr(validation, "_dispatch", lambda profile, token: 101)
+    monkeypatch.setattr(validation, "_failure_reason", lambda _: validation.REASONS["invalid_api_key"])
+    profile = {**cm.OPENAI_DEFAULTS, "opencode_openai_key": "first-fixture"}
+    values = {}
+    validation.advance_openai_validation(tmp_path, profile, values)
+    token = values[validation.STATE]["token"]
+    validation.advance_openai_validation(tmp_path, profile, values)
+    monkeypatch.setattr(validation, "_gh", lambda *args: json.dumps({
+        "display_title": f"OpenAI profile {token}", "head_branch": "main",
+        "event": "workflow_dispatch", "path": ".github/workflows/" + validation.WORKFLOW,
+        "status": "completed", "conclusion": "failure"}))
+    assert "HTTP 401" in validation.advance_openai_validation(tmp_path, profile, values)
+    assert "HTTP 401" in validation.advance_openai_validation(tmp_path, profile, values)
+    assert rotated == [validation.STAGING_SECRET]
 
-        def request(req, *, timeout):
-            assert req.full_url == "https://api.openai.com/v1/models/gpt-6.2-sol"
-            assert req.get_header("Authorization") == "Bearer test-fixture"
-            assert timeout == 8
-            raise cm.urllib.error.HTTPError(req.full_url, 401, "test-fixture", {}, None)
-        return SimpleNamespace(open=request)
+    new_profile = {**profile, "opencode_openai_key": "new-fixture"}
+    assert "待校验" in validation.advance_openai_validation(tmp_path, new_profile, values)
+    assert values[validation.STATE]["token"] != token
+    assert "run_id" not in values[validation.STATE]
+    assert rotated == [validation.STAGING_SECRET]
 
-    monkeypatch.setattr(cm.urllib.request, "build_opener", opener)
-    profile = {**cm.OPENAI_DEFAULTS, "opencode_openai_key": "test-fixture"}
-    with pytest.raises(ValueError, match=r"^OpenAI 模型访问验证失败（HTTP 401）。$"):
-        cm.verify_openai_model(profile)
+
+def test_hosted_smoke_uses_exact_credential_and_model(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from scripts import verify_openai_profile as smoke
+
+    key = "fixture-key"
+    monkeypatch.setenv("OPENCODE_API_KEY", key)
+    monkeypatch.setenv("VALIDATE_MODEL", "gpt-6.2-sol")
+    monkeypatch.setenv("VALIDATE_VARIANT", "medium")
+    monkeypatch.setenv("VALIDATE_KEY_SHA256", "mismatch")
+    assert smoke.check_profile() == "credential_changed"
+
+    digest = sha256(key.encode()).hexdigest()
+    monkeypatch.setenv("VALIDATE_KEY_SHA256", digest)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    def auth(job):
+        assert job.opencode_key_sha256 == digest
+        assert job.model == "openai/gpt-6.2-sol#medium"
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["read_only"] and kwargs["json_events"]
+
+        def run(self, selector, prompt):
+            assert selector == "openai/gpt-6.2-sol#medium"
+            assert smoke.MARKER in prompt
+            return True, smoke.MARKER
+
+    monkeypatch.setattr(smoke, "_ensure_opencode_auth", auth)
+    monkeypatch.setattr(smoke, "OpenCodeClient", Client)
+    assert smoke.check_profile() == "ok"
 
 
 class TestOpenCodeClient:

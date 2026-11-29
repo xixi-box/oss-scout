@@ -5,7 +5,8 @@ from pathlib import Path
 
 from . import feishu_app, feishu_bitable as fb
 from .console_models import effective_models, model_setting_error, read_models, rotate_opencode_key, write_models
-from .console_models import OPENAI_DEFAULTS, OPENAI_SECRET, openai_profile_error, verify_openai_model
+from .console_models import OPENAI_DEFAULTS, openai_profile_error
+from .openai_validation import STATE as OPENAI_VALIDATION_STATE, advance_openai_validation
 
 TABLE = "配置"
 MODEL_TABLE_LAYOUT = 8
@@ -68,26 +69,22 @@ def _sync_opencode_provider(root, remote, values, effective, last, next_last):
     provider = {name: key for key, name in _OPENCODE_PROVIDER_LABELS.items()}.get(label)
     if provider is None:
         return {}, "请选择 OpenCode Go 或 OpenAI API。"
-    if provider == "go" and saved_provider != "go":
-        values["opencode_provider"] = "go"
     saved = {key: effective[key] for key in OPENAI_DEFAULTS}
     profile = {key: (_field_value(remote.get(column), key) if column in remote or key in last else saved[key])
                for column, key in _OPENAI_COLUMNS.items()}
     profile["opencode_openai_base"] = profile["opencode_openai_base"].rstrip("/")
-    key = profile["opencode_openai_key"]
-    if provider == "openai" or key or saved["opencode_openai_key"]:
-        active_label = _OPENCODE_PROVIDER_LABELS["go" if provider == "go" else saved_provider]
+    if provider == "go":
+        values.pop(OPENAI_VALIDATION_STATE, None)
+        if saved_provider != "go":
+            values["opencode_provider"] = "go"
+    else:
         error = openai_profile_error(profile)
         if error:
-            return {}, f"{error} 当前使用 {active_label}。"
-        if profile != saved or (provider == "openai" and provider != saved_provider):
-            try:
-                verify_openai_model(profile)
-                if key != saved["opencode_openai_key"]:
-                    rotate_opencode_key(root, key, secret=OPENAI_SECRET)
-            except (RuntimeError, ValueError) as exc:
-                return {}, f"{exc} 当前使用 {active_label}。"
-            values.update(profile, opencode_provider=provider)
+            return {}, error
+        if profile != saved or saved_provider != "openai" or not values.get("_openai_hosted_validated"):
+            if status := advance_openai_validation(root, profile, values):
+                return {}, status
+            values.update(profile, opencode_provider="openai", _openai_hosted_validated=True)
     next_last.update({key: _digest(value) for key, value in profile.items()})
     desired = {column: profile[key] or ("默认" if key == "opencode_openai_variant" else None)
                for column, key in _OPENAI_COLUMNS.items()}
@@ -124,14 +121,17 @@ def sync_model_settings(root: Path, model_lock) -> str:
         last = dict(prior.get("_feishu_row_values") or {})
         next_last = dict(last)
         creates, updates = [], []
+        open_code = records.get("OpenCode", {}).get("fields", {})
+        provider_fields, provider_status = _sync_opencode_provider(root, open_code, values, effective, last, next_last)
+        openai_blocked = bool(provider_status and open_code.get(_OPENCODE_PROVIDER_COLUMN) == "OpenAI API")
         for label, columns in PROVIDERS.items():
             existing = records.get(label)
             remote = existing["fields"] if existing else {}
             desired, errors = {}, []
             if label == "OpenCode":
-                desired, error = _sync_opencode_provider(root, remote, values, effective, last, next_last)
-                if error:
-                    errors.append(error)
+                desired.update(provider_fields)
+                if provider_status:
+                    errors.append(provider_status + (" · 新任务使用 Codex" if openai_blocked else ""))
             for column, key in columns.items():
                 current = effective[key]
                 if existing:
@@ -146,6 +146,12 @@ def sync_model_settings(root: Path, model_lock) -> str:
                     if not entered or _digest(entered.rstrip("/") if key in _BASE_URL_KEYS else entered) == (
                             prior.get("_feishu_model_edits") or {}).get(key):
                         entered = current
+                if key == "repair_agent" and openai_blocked and entered == "opencode":
+                    values[key] = "codex"
+                    desired[column] = "OpenCode"
+                    next_last[key] = _digest("codex")
+                    errors.append("OpenAI 配置待通过校验 · 当前使用 Codex")
+                    continue
                 if entered != current and (not existing or _digest(entered) != last.get(key)):
                     if key in _BASE_URL_KEYS:
                         entered = entered.rstrip("/")

@@ -709,6 +709,47 @@ def test_feishu_model_settings_migrates_and_applies_two_provider_rows(tmp_path, 
     assert codiv["模型名"] == "openjev-latest"
 
 
+def test_feishu_openai_pending_keeps_codex_then_switches(tmp_path, monkeypatch):
+    from threading import Lock
+    from scout_v2 import console_models as cm, feishu_models as fm
+    from scout_v2.codex_auth import install_auth
+
+    cm.write_models(tmp_path, {"repair_agent": "opencode", "codex_model": "gpt-6.1-sol",
+                               "codex_variant": "medium"})
+    install_auth(tmp_path, {"tokens": {"access_token": "fixture", "refresh_token": "fixture"}})
+    records = {row: {"record_id": row, "fields": {}} for row in fm.PROVIDERS}
+    settings = records["运行设置"]["fields"]
+    settings["修复工具"] = "OpenCode"
+    records["Codex"]["fields"].update({"模型名": "gpt-6.1-sol", "思考强度": "medium"})
+    profile = records["OpenCode"]["fields"]
+    profile.update({"模型名": "opencode-go/example", "OpenCode 服务商": "OpenAI API",
+                    "OpenAI API 密钥": "fixture-key"})
+    binding = {"app_token": "base", "model_table_id": "table", "model_table_layout": fm.MODEL_TABLE_LAYOUT,
+               "model_table_name": fm.TABLE}
+    monkeypatch.setattr(fm.fb, "configured", lambda _: True)
+    monkeypatch.setattr(fm.fb, "_binding_app_token", lambda _: "base")
+    monkeypatch.setattr(fm.fb, "load_binding", lambda _: binding)
+    monkeypatch.setattr(fm.fb, "load_records", lambda *args: records)
+
+    def write_rows(url, method, path, payload):
+        for row in payload["records"]:
+            records[row["record_id"]]["fields"].update(row["fields"])
+        return {}
+
+    monkeypatch.setattr(fm, "_table_request", write_rows)
+    lock = Lock()
+    for status in ("OpenAI 配置校验中", "OpenAI 校验失败 · HTTP 401", ""):
+        monkeypatch.setattr(fm, "advance_openai_validation", lambda *args: status)
+        fm.sync_model_settings(tmp_path, lock)
+        assert settings["修复工具"] == "OpenCode"
+        if status:
+            assert status in profile["应用状态"] and "Codex" in settings["应用状态"]
+            assert cm.repair_settings(tmp_path) == ("codex", "gpt-6.1-sol#medium")
+        else:
+            assert profile["应用状态"] == settings["应用状态"] == "已同步"
+            assert cm.repair_settings(tmp_path) == ("opencode", "openai/gpt-6.2-sol#medium")
+
+
 def test_candidate_and_scan_tables_show_preparation_consistently(tmp_path):
     (tmp_path / "queue").mkdir()
     (tmp_path / "state").mkdir()
