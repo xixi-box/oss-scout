@@ -52,7 +52,7 @@ def main():
             except Exception:
                 raise RuntimeError("Unable to read Feishu model settings") from None
             expected = fm.PROVIDERS.keys()
-            if (fb.load_binding(root).get("model_table_layout") == 6
+            if (fb.load_binding(root).get("model_table_layout") == fm.MODEL_TABLE_LAYOUT
                     and expected == records.keys() and all(records[key]["fields"].get("模型名")
                     for key, columns in fm.PROVIDERS.items() if "模型名" in columns)
                     and records["OpenCode"]["fields"].get("Base URL")
