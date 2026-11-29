@@ -275,33 +275,69 @@ def coarse_delivery_scope_blocker(item: dict) -> str | None:
                               r"(?:\bneeds\b|job dependency|status-check condition)", action, re.I)):
             return "需要修改 CI 工作流"
 
-    # A follow-up link alone is insufficient. Confirm the cited head and an
-    # affected source file present on that head but absent on the default base.
+    return _unmerged_code_blocker(item, body)
+
+
+def _unmerged_code_blocker(item: dict, body: str) -> str | None:
+    repo = item["repo"]
     reported_head = re.search(r"\bhead\s+`?([0-9a-f]{7,40})\b", body, re.I)
-    source = re.search(r"\bfound by [^\n.]{1,100}\breviewer on\s+`?", body, re.I)
-    if not reported_head or not source or not re.search(r"\bfollow[- ]up\b", body, re.I):
+    source = re.search(r"\b(?:found by [^\n.]{1,100}\breviewer|(?:notes|findings) from the consensus gate)"
+                       r" on\s+`?", body, re.I)
+    checks = []
+    if reported_head and source and re.search(r"\bfollow[- ]ups?\b", body, re.I):
+        reference = _PR_REFERENCE.match(body, source.end())
+        where = re.search(r"^#{2,}[ \t]+(?:where|affected code|受影响代码)\s*$"
+                          r"(.*?)(?=^#{2,}[ \t]|\Z)", body, re.I | re.M | re.S)
+        path_pattern = r"`((?:[\w-]+/)+[\w.-]+\.(?:py|go|rs|ts|tsx|js|mjs|java|cpp|c|cs))`"
+        checks.extend((path, None) for path in re.findall(path_pattern, where[1] if where else ""))
+        for line in body.splitlines():
+            affected = re.match(path_pattern, line)
+            if affected:
+                # Require a quoted call or comparison at this path, not a bare name.
+                snippets = re.findall(r"`([^`]+)`", line[affected.end():])
+                checks.extend((affected[1], snippet) for snippet in snippets
+                              if re.search(r"\([^()]*\)| == ", snippet))
+    elif repo.lower() == "agentgateway/agentgateway" and re.search(
+            r"\bJWKS\b", item.get("title") or "", re.I):
+        observed = re.search(r"^Observed with\s+", body, re.I | re.M)
+        reference = _PR_REFERENCE.match(body, observed.end()) if observed else None
+        # #4592 names the runtime observation, but does not quote the changed
+        # source. Check #4394's config-loading branch, not the pre-existing retry log.
+        if (reference and (reference["url_number"] or reference["number"]) == "4394"
+                and re.match(r":\s*config\b[^\n]*\bloads\b[^\n]*\bverifier rejects all tokens\b",
+                             body[reference.end():], re.I)):
+            checks.append(("crates/agentgateway/src/serdes.rs",
+                           "Err(e) if is_retryable_jwks_fetch_error(&e) && resources.retries_failed_fetches()"))
+    else:
         return None
-    reference = _PR_REFERENCE.match(body, source.end())
-    if not reference:
+    if not reference or not checks:
         return None
-    repo, number = item["repo"], int(reference["url_number"] or reference["number"])
+    number = int(reference["url_number"] or reference["number"])
     target = reference["repo"] or reference["short_repo"] or repo
     if target.lower() != repo.lower() or number == int(item["number"]):
         return None
     fact = _reference_state(repo, number)
     head = str(fact.get("head_sha") or "").lower()
     if (fact.get("kind") != "pull_request" or fact.get("state") != "open" or fact.get("merged")
-            or not re.fullmatch(r"[0-9a-f]{40,64}", head) or not head.startswith(reported_head[1].lower())):
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head)
+            or (reported_head and not head.startswith(reported_head[1].lower()))):
         return None
-    where = re.search(r"^#{2,}[ \t]+(?:where|affected code|受影响代码)\s*$"
-                      r"(.*?)(?=^#{2,}[ \t]|\Z)", body, re.I | re.M | re.S)
-    paths = re.findall(r"`((?:[\w-]+/)+[\w.-]+\.(?:py|go|rs|ts|tsx|js|mjs|java|cpp|c|cs))`", where[1] if where else "")
-    for path in list(dict.fromkeys(paths))[:4]:
-        endpoint = f"repos/{repo}/contents/{quote(path, safe='/')}"
-        if _get(endpoint, optional=True) is None:
+    for path, snippet in list(dict.fromkeys(checks))[:4]:
+        if snippet:
+            default_file = _document(repo, path)
+            if default_file and snippet in default_file["content"]:
+                continue
+            source_file = _document(repo, path, head)
+            if not source_file or snippet not in source_file["content"]:
+                continue
+        else:
+            endpoint = f"repos/{repo}/contents/{quote(path, safe='/')}"
+            if _get(endpoint, optional=True) is not None:
+                continue
             source_file = _get(f"{endpoint}?ref={head}", optional=True)
-            if isinstance(source_file, dict) and source_file.get("type") == "file":
-                return f"默认分支不含受影响代码 · 前置 PR #{number} 尚未合并 · {path}"
+            if not isinstance(source_file, dict) or source_file.get("type") != "file":
+                continue
+        return f"默认分支不含受影响代码 · 前置 PR #{number} 尚未合并 · {path}"
     return None
 
 

@@ -256,6 +256,53 @@ def test_gptme_followup_only_in_unmerged_pr(monkeypatch, merged, exists_on_defau
     assert not seen
 
 
+@pytest.mark.parametrize("repo,number,dependency,title,body,path,marker", [
+    ("gptme/gptme", 5400, 5392, "subagent tool deferral: hoist availability lookup",
+     "Two P2 notes from the consensus gate on #5392 (head `20139e3f75`), kept as follow-ups.\n"
+     "## 1. Duplicate tool lookup\n`gptme/config/cli_setup.py` — "
+     "The deferral branch runs `matching_allowlist_tools(item, get_available_tools())`.",
+     "gptme/config/cli_setup.py", "matching_allowlist_tools(item, get_available_tools())"),
+    ("agentgateway/agentgateway", 4592, 4394, "JWKS: retry policy for nonexistent hosts (NXDOMAIN)",
+     "The resource manager retries every 15s. After #4591 the log says `no such host`.\n\n"
+     "Observed with #4394: config loads, its verifier rejects all tokens, "
+     "and `failed to refresh resource` is logged.",
+     "crates/agentgateway/src/serdes.rs",
+     "Err(e) if is_retryable_jwks_fetch_error(&e) && resources.retries_failed_fetches()"),
+])
+@pytest.mark.parametrize("scenario", ["branch_only", "merged", "on_default", "no_proof",
+                                     "plain_reference", "unrelated_observation"])
+def test_only_confirmed_pr_specific_code_blocks(
+    monkeypatch, repo, number, dependency, title, body, path, marker, scenario,
+):
+    head = "20139e3f75" + "a" * 30
+    original = "existing code in the same file"
+    if scenario == "plain_reference":
+        body = f"See #{dependency} for background."
+    elif scenario == "unrelated_observation":
+        body = f"Observed with #{dependency}: the toolbar button is misaligned."
+    issue = {"repo": repo, "number": number, "title": title, "body_excerpt": body, "context_complete": True}
+    engine = SimpleNamespace(repos_cfg={"repositories": {repo: {}}})
+    lookups = []
+
+    def lookup(target, pull):
+        lookups.append((target, pull))
+        return {"kind": "pull_request", "state": "closed" if scenario == "merged" else "open",
+                "merged": scenario == "merged", "head_sha": head}
+
+    def document(target, file, ref=None):
+        assert (target, file) == (repo, path)
+        assert ref in {None, head}
+        present = (ref == head and scenario != "no_proof") or scenario == "on_default"
+        return {"content": marker if present else original}
+
+    monkeypatch.setattr(evidence, "_reference_state", lookup)
+    monkeypatch.setattr(evidence, "_document", document)
+    reason = f"默认分支不含受影响代码 · 前置 PR #{dependency} 尚未合并 · {path}"
+    assert data.coarse_issue_blockers(engine, issue, lane="open") == (
+        [reason] if scenario == "branch_only" else [])
+    assert lookups == ([] if scenario in {"plain_reference", "unrelated_observation"} else [(repo, dependency)])
+
+
 @pytest.mark.parametrize("found", [False, True])
 def test_openviking_feature_component_checked_on_default_branch(monkeypatch, found):
     repo = "volcengine/OpenViking"
