@@ -124,14 +124,23 @@ class OpenCodeClient:
             cmd += ["--dir", str(self.workdir)]
         cmd.append(prompt)
         child_env = _child_env()
+        official_openai = model.startswith("openai/")
+        runtime_config = {}
         if self.read_only:
             from .reproduce import sanitized_env
             api_key = child_env.get("OPENCODE_API_KEY")
             child_env = sanitized_env(child_env)
             if api_key:
                 child_env["OPENCODE_API_KEY"] = api_key
-            child_env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"permission": {
-                "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}})
+            runtime_config["permission"] = {
+                "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}
+        if official_openai:
+            from ..console_models import OPENAI_BASE
+            child_env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "true"
+            runtime_config.setdefault("permission", {"bash": "allow", "webfetch": "deny", "edit": "allow"})
+            runtime_config["provider"] = {"openai": {"options": {"baseURL": OPENAI_BASE}}}
+        if runtime_config:
+            child_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(runtime_config)
         last: tuple[bool, str] = (False, "")
         deadline = time.monotonic() + self.timeout
         for attempt in range(1 if self.read_only else 3):

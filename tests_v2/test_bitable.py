@@ -609,10 +609,14 @@ def test_feishu_model_settings_migrates_and_applies_two_provider_rows(tmp_path, 
     lock = Lock()
     assert fm.sync_model_settings(tmp_path, lock).endswith("?table=tblExample")
     assert set(records) == {"运行设置", "OpenCode", "Codex", "Codiv"}
-    assert binding["model_table_layout"] == 6
+    assert binding["model_table_layout"] == fm.MODEL_TABLE_LAYOUT
     assert any(method == "DELETE" and url.endswith("/old-comment-switch") for method, url in requests)
     assert any(method == "DELETE" and url.endswith("/old-reply-model") for method, url in requests)
     opencode, codiv = (records[label]["fields"] for label in ("OpenCode", "Codiv"))
+    assert opencode["OpenCode 服务商"] == "OpenCode Go"
+    assert opencode["OpenAI Base URL"] == "https://api.openai.com/v1"
+    assert opencode["OpenAI 模型名"] == "gpt-6.2-sol"
+    assert opencode["OpenAI 思考强度"] == "medium"
     assert codiv["模型名"] == "openjev-0.1"
     assert codiv["API 密钥"] == "old-codiv-test"
     assert opencode["API 密钥"] == "old-opencode-test"

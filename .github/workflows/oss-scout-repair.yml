@@ -54,8 +54,10 @@ jobs:
           agent = j.get("repair_agent", "opencode")
           if agent not in ("opencode", "codex"):
               raise SystemExit("unknown repair agent")
+          official_openai = agent == "opencode" and j.get("model", "").startswith("openai/")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"repair_agent={agent}\n")
+              f.write("opencode_secret=" + ("OPENCODE_OPENAI_API_KEY" if official_openai else "OPENCODE_API_KEY") + "\n")
               f.write(f"target_repo={j['repo']}\n")
               f.write(f"base_sha={j['base_sha']}\n")
           PY
@@ -195,7 +197,7 @@ jobs:
           "$HOME/.opencode/bin/opencode" --version
 
       - name: Write opencode auth
-        if: steps.preflight.outputs.can_repair == 'true' && steps.job.outputs.repair_agent == 'opencode'
+        if: steps.preflight.outputs.can_repair == 'true' && steps.job.outputs.repair_agent == 'opencode' && steps.job.outputs.opencode_secret == 'OPENCODE_API_KEY'
         shell: bash
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -239,7 +241,7 @@ jobs:
           CACHE_RESTORE_OUTCOME: ${{ steps.restore_packages.outcome }}
           CACHE_MATCHED: ${{ steps.restore_packages.outputs.cache-matched-key }}
           OSSCOUT_VERIFIED_DELIVERY_DIR: ${{ runner.temp }}/verified-input
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets[steps.job.outputs.opencode_secret] }}
           OSSCOUT_CODEX_AUTH_MODE: github_secrets
           OSSCOUT_CODEX_AUTH_FILE: ${{ runner.temp }}/oss-codex-auth/auth.json
         run: |

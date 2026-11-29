@@ -286,7 +286,7 @@ def repo_rules_block(repo: str, root: Path | None = None) -> str:
         return ""
 
 
-def _ensure_opencode_auth() -> str | None:
+def _ensure_opencode_auth(job: Job | None = None) -> str | None:
     """沙箱内没有 ~/.local/share/opencode/auth.json，CLI 因此无法认证。
 
     控制器只把 OPENCODE_API_KEY 注入到 Sandbox 进程环境（不落盘、不进 job）。
@@ -294,9 +294,12 @@ def _ensure_opencode_auth() -> str | None:
     整个文件系统一起销毁，不留凭据。返回 provider 名（供日志），无 key 则 None。
     """
     key = (os.environ.get("OPENCODE_API_KEY") or "").strip()
+    official = job is not None and job.model.startswith("openai/")
+    if official and (not key or hashlib.sha256(key.encode()).hexdigest() != job.opencode_key_sha256):
+        raise RuntimeError("OpenAI repair credential missing or different from the dispatched configuration")
     if not key:
         return None
-    provider = (os.environ.get("OSSCOUT_OPENCODE_PROVIDER") or "opencode-go").strip()
+    provider = "openai" if official else (os.environ.get("OSSCOUT_OPENCODE_PROVIDER") or "opencode-go").strip()
     auth = Path.home() / ".local" / "share" / "opencode" / "auth.json"
     try:
         auth.parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +307,8 @@ def _ensure_opencode_auth() -> str | None:
                         encoding="utf-8")
         auth.chmod(0o600)
     except OSError:
+        if official:
+            raise RuntimeError("Could not set up OpenAI repair authentication") from None
         return None
     return provider
 
@@ -429,8 +434,8 @@ def opencode_patch_producer(job: Job, work_dir: Path, context: str,
         raise RuntimeError("Unknown repair agent")
     notes = []
     if job.repair_agent == "opencode":
+        provider = _ensure_opencode_auth(job)
         notes.append(enforce_domain_b(work_dir))
-        provider = _ensure_opencode_auth()
         notes.append(f"opencode auth: {provider}" if provider
                      else "opencode auth: no OPENCODE_API_KEY in env")
     detail = ""

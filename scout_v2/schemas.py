@@ -80,6 +80,7 @@ class Job:
     ai_test_files: dict[str, str] = field(default_factory=dict)  # repair：AI 生成的回归测试 {路径: 内容}
     model: str = ""                                      # repair：控制器解析好的模型名（如 opencode-go/xxx）
     repair_agent: str = "opencode"
+    opencode_key_sha256: str = ""  # Non-secret credential version for the OpenAI profile.
     # repair 在 Actions 上跑完并自证通过后，同一次 job 内继续 push + PR。
     # 空 dict = 不发布（控制器自己发布）。非空时由 runner 用 GITHUB_TOKEN 完成写操作：
     #   {"push_repo": "xixi-box/opencode", "upstream": "anomalyco/opencode",

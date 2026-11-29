@@ -5,8 +5,14 @@ from pathlib import Path
 
 from . import feishu_app, feishu_bitable as fb
 from .console_models import effective_models, model_setting_error, read_models, rotate_opencode_key, write_models
+from .console_models import OPENAI_DEFAULTS, OPENAI_SECRET, openai_profile_error, verify_openai_model
 
 TABLE = "配置"
+MODEL_TABLE_LAYOUT = 8
+_OPENCODE_PROVIDER_COLUMN = "OpenCode 服务商"
+_OPENCODE_PROVIDER_LABELS = {"go": "OpenCode Go", "openai": "OpenAI API"}
+_OPENAI_COLUMNS = {"OpenAI Base URL": "opencode_openai_base", "OpenAI 模型名": "opencode_openai_model",
+                   "OpenAI API 密钥": "opencode_openai_key", "OpenAI 思考强度": "opencode_openai_variant"}
 PROVIDERS = {
     "运行设置": {"修复工具": "repair_agent",
                  "候选池大小": "candidate_pool_size", "每日 PR 额度": "daily_pr_quota"},
@@ -18,6 +24,9 @@ PROVIDERS = {
 }
 FIELDS = [{"field_name": name, "type": 1} for name in (
     "键", "模型名", "API 密钥", "Base URL", "思考强度", "思考预算 (tokens)", "应用状态")]
+FIELDS.extend({"field_name": name, "type": 1} for name in _OPENAI_COLUMNS)
+FIELDS.append({"field_name": _OPENCODE_PROVIDER_COLUMN, "type": 3, "property": {
+    "options": [{"name": name, "color": color} for color, name in enumerate(_OPENCODE_PROVIDER_LABELS.values())]}})
 FIELDS.append({"field_name": "修复工具", "type": 3, "property": {
     "options": [{"name": "OpenCode", "color": 0}, {"name": "Codex", "color": 4}]}})
 FIELDS.extend({"field_name": name, "type": 2} for name in ("候选池大小", "每日 PR 额度"))
@@ -25,7 +34,7 @@ _LIMIT_KEYS = {"candidate_pool_size", "daily_pr_quota"}
 _LEGACY = {"repair_model": "OpenCode 修复模型", "reply_model": "OpenCode 回复模型",
            "codiv_base": "Codiv Base URL", "codiv_model": "Codiv 细筛模型"}
 _OLD_COLUMNS = {"当前生效", "修改为", "安全设置", "PR 评论触发", "回复模型"}
-_BASE_URL_KEYS = {"codiv_base", "opencode_base"}
+_BASE_URL_KEYS = {"codiv_base", "opencode_base", "opencode_openai_base"}
 
 
 def _field_value(value, key):
@@ -38,7 +47,8 @@ def _field_value(value, key):
     value = value.strip() if isinstance(value, str) else ""
     if key == "repair_agent":
         return value.lower()
-    return "" if key in {"opencode_variant", "codex_variant", "codex_model"} and value in {"默认", "default"} else value
+    return "" if key in {"opencode_variant", "opencode_openai_variant", "codex_variant", "codex_model"} and value in {
+        "默认", "default"} else value
 
 
 def _digest(value):
@@ -52,6 +62,38 @@ def _table_request(table_url, method, path, payload=None):
     return response.get("data") or {}
 
 
+def _sync_opencode_provider(root, remote, values, effective, last, next_last):
+    saved_provider = effective["opencode_provider"]
+    label = remote.get(_OPENCODE_PROVIDER_COLUMN) or _OPENCODE_PROVIDER_LABELS[saved_provider]
+    provider = {name: key for key, name in _OPENCODE_PROVIDER_LABELS.items()}.get(label)
+    if provider is None:
+        return {}, "请选择 OpenCode Go 或 OpenAI API。"
+    if provider == "go" and saved_provider != "go":
+        values["opencode_provider"] = "go"
+    saved = {key: effective[key] for key in OPENAI_DEFAULTS}
+    profile = {key: (_field_value(remote.get(column), key) if column in remote or key in last else saved[key])
+               for column, key in _OPENAI_COLUMNS.items()}
+    profile["opencode_openai_base"] = profile["opencode_openai_base"].rstrip("/")
+    key = profile["opencode_openai_key"]
+    if provider == "openai" or key or saved["opencode_openai_key"]:
+        active_label = _OPENCODE_PROVIDER_LABELS["go" if provider == "go" else saved_provider]
+        error = openai_profile_error(profile)
+        if error:
+            return {}, f"{error} 当前使用 {active_label}。"
+        if profile != saved or (provider == "openai" and provider != saved_provider):
+            try:
+                verify_openai_model(profile)
+                if key != saved["opencode_openai_key"]:
+                    rotate_opencode_key(root, key, secret=OPENAI_SECRET)
+            except (RuntimeError, ValueError) as exc:
+                return {}, f"{exc} 当前使用 {active_label}。"
+            values.update(profile, opencode_provider=provider)
+    next_last.update({key: _digest(value) for key, value in profile.items()})
+    desired = {column: profile[key] or ("默认" if key == "opencode_openai_variant" else None)
+               for column, key in _OPENAI_COLUMNS.items()}
+    return {_OPENCODE_PROVIDER_COLUMN: label, **desired}, ""
+
+
 def sync_model_settings(root: Path, model_lock) -> str:
     if not fb.configured(root):
         return ""
@@ -59,7 +101,8 @@ def sync_model_settings(root: Path, model_lock) -> str:
     binding = fb.load_binding(root)
     same_base = binding.get("app_token") == app_token
     table_id = binding.get("model_table_id") if same_base else None
-    migrating = not (same_base and table_id and binding.get("model_table_layout") == 6)
+    layout = binding.get("model_table_layout") if table_id else None
+    migrating = layout != MODEL_TABLE_LAYOUT
     if not table_id:
         table_id = fb.find_or_create_table(app_token, TABLE, FIELDS)
         fb.save_binding(root, {"app_token": app_token, "model_table_id": table_id})
@@ -85,6 +128,10 @@ def sync_model_settings(root: Path, model_lock) -> str:
             existing = records.get(label)
             remote = existing["fields"] if existing else {}
             desired, errors = {}, []
+            if label == "OpenCode":
+                desired, error = _sync_opencode_provider(root, remote, values, effective, last, next_last)
+                if error:
+                    errors.append(error)
             for column, key in columns.items():
                 current = effective[key]
                 if existing:
@@ -162,7 +209,7 @@ def sync_model_settings(root: Path, model_lock) -> str:
         if values != prior:
             write_models(root, values)
         applied = effective_models(root)
-        if migrating or any(effective[key] != applied[key] for key in _LIMIT_KEYS):
+        if layout not in (6, 7, MODEL_TABLE_LAYOUT) or any(effective[key] != applied[key] for key in _LIMIT_KEYS):
             _apply_runtime_limits(root, effective, applied)
         for action, batch in (("batch_create", creates), ("batch_update", updates)):
             if batch:
@@ -179,7 +226,7 @@ def sync_model_settings(root: Path, model_lock) -> str:
         for field in fields.get("items", []):
             if field["field_name"] in _OLD_COLUMNS:
                 _table_request(table_url, "DELETE", f"fields/{field['field_id']}")
-        fb.save_binding(root, {"app_token": app_token, "model_table_id": table_id, "model_table_layout": 6})
+        fb.save_binding(root, {"app_token": app_token, "model_table_id": table_id, "model_table_layout": MODEL_TABLE_LAYOUT})
     return f"https://my.feishu.cn/base/{app_token}?table={table_id}"
 
 

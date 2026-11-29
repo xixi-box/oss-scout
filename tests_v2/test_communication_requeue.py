@@ -163,7 +163,7 @@ def test_real_pipeline_can_retry_a_confirmed_communication_failure_once(tmp_path
         complete=True,issue_open=True,unassigned=True,has_claim_signal=False,is_duplicate=False,
         has_cross_ref_pr=False,open_pr_hits=[],screening_source=({'title':'Parser bug','state':'open','labels':[]},[],[])))
     monkeypatch.setattr('scout_v2.workers.cla.preflight',lambda *a:{'blocking':False})
-    monkeypatch.setattr('scout_v2.console_models.repair_settings',lambda _:('opencode','test'))
+    monkeypatch.setattr('scout_v2.console_models.repair_settings',lambda _, **kwargs:('opencode','test'))
     monkeypatch.setattr(pipeline.subprocess,'run',lambda *a,**kw:SimpleNamespace(returncode=0,stdout='a'*40,stderr=''))
     monkeypatch.setattr(pipeline,'_build_router',lambda *a:SimpleNamespace(route=lambda job:SimpleNamespace(backend='github_actions')))
     submitted=[]

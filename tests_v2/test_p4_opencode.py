@@ -25,6 +25,86 @@ REAL_401_EVENT = json.dumps({
         "metadata": {"url": "https://opencode.ai/zen/go/v1/chat/completions"}}}})
 
 
+def test_openai_profile_switch_is_atomic(tmp_path, monkeypatch):
+    from scout_v2 import console_models as cm, feishu_models as fm
+    from scout_v2.schemas import Job
+    from scout_v2.workers.repair import _ensure_opencode_auth
+
+    verified, rotated = [], []
+    monkeypatch.setattr(fm, "verify_openai_model", lambda profile: verified.append(profile.copy()))
+    monkeypatch.setattr(fm, "rotate_opencode_key",
+                        lambda root, key, *, secret: rotated.append((key, secret)))
+    go = {"opencode_provider": "go", "repair_model": "opencode-go/example",
+          "opencode_key": "go-test-fixture", "opencode_variant": "low"}
+    effective = {**cm.OPENAI_DEFAULTS, **go}
+    remote = {"OpenCode 服务商": "OpenAI API"}
+    values, last = dict(go), {}
+    _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert "密钥" in error and values == go and not rotated
+
+    remote.update({"OpenAI API 密钥": "api-test-fixture", "OpenAI Base URL": "https://example.com/v1"})
+    _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert "Base URL" in error and values == go and not verified and not rotated
+
+    remote["OpenAI Base URL"] = cm.OPENAI_BASE
+    with monkeypatch.context() as failed:
+        def denied(_):
+            raise ValueError("HTTP 401")
+        failed.setattr(fm, "verify_openai_model", denied)
+        _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+        assert "401" in error and values == go and not rotated
+    with monkeypatch.context() as failed:
+        def denied_secret(*args, **kwargs):
+            raise RuntimeError("GitHub secret write failed")
+        failed.setattr(fm, "rotate_opencode_key", denied_secret)
+        _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+        assert "secret write failed" in error and values == go
+    desired, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, {}, last)
+    assert not error and desired["OpenAI 模型名"] == "gpt-6.2-sol"
+    assert rotated == [("api-test-fixture", cm.OPENAI_SECRET)]
+    assert values["opencode_key"] == go["opencode_key"]
+    cm.write_models(tmp_path, values)
+    assert "opencode_openai_key" not in cm.public_models(tmp_path)
+    job = Job()
+    cm.configure_repair_job(tmp_path, job)
+    assert job.model == "openai/gpt-6.2-sol#medium"
+    assert "api-test-fixture" not in json.dumps(job.to_dict())
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("OPENCODE_API_KEY", "rotated-key")
+    with pytest.raises(RuntimeError, match="dispatched configuration"):
+        _ensure_opencode_auth(job)
+    monkeypatch.setenv("OPENCODE_API_KEY", "api-test-fixture")
+    assert _ensure_opencode_auth(job) == "openai"
+    auth = tmp_path / ".local/share/opencode/auth.json"
+    assert json.loads(auth.read_text()) == {"openai": {"type": "api", "key": "api-test-fixture"}}
+
+    effective = dict(values)
+    remote = {**desired, "OpenCode 服务商": "OpenCode Go"}
+    verified.clear()
+    _, error = fm._sync_opencode_provider(tmp_path, remote, values, effective, last.copy(), last)
+    assert not error and not verified
+    cm.write_models(tmp_path, values)
+    assert cm.repair_model_selector(tmp_path) == "opencode-go/example#low"
+    assert values["opencode_openai_key"] == "api-test-fixture"
+
+
+def test_openai_run_uses_native_provider_and_medium(monkeypatch):
+    from subprocess import CompletedProcess
+    from scout_v2.workers import opencode_client as oc
+
+    def run(cmd, **kwargs):
+        assert cmd[1:6] == ["run", "-m", "openai/gpt-6.2-sol", "--variant", "medium"]
+        assert kwargs["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "true"
+        config = json.loads(kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+        assert config["provider"]["openai"]["options"]["baseURL"] == "https://api.openai.com/v1"
+        return CompletedProcess(cmd, 0, stdout="OK", stderr="")
+
+    client = OpenCodeClient()
+    monkeypatch.setattr(oc.subprocess, "run", run)
+    assert client.run("openai/gpt-6.2-sol#medium", "prompt") == (True, "OK")
+
+
 class TestOpenCodeClient:
     def _client_with_stdout(self, stdout, rc=0, stderr=""):
         import scout_v2.workers.opencode_client as oc

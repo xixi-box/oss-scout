@@ -1044,7 +1044,7 @@ def test_unavailable_codex_login_preserves_candidate_without_remote_work(tmp_pat
     queue.write_text(json.dumps({key: entry}), encoding="utf-8")
     monkeypatch.setattr(p.PolicyEngine, "load", lambda _: (
         SimpleNamespace(tz_name="Asia/Shanghai", max_claims_per_day=5), None))
-    monkeypatch.setattr("scout_v2.console_models.repair_settings", lambda _: ("codex", "test#medium"))
+    monkeypatch.setattr("scout_v2.console_models.repair_settings", lambda _, **kwargs: ("codex", "test#medium"))
     with patch.object(p, "recheck_candidate") as screening, patch.object(p, "_submit_job") as dispatch:
         result = p.candidate_pipeline(tmp_path, entry)
     assert "credential recovery" in result["abort"]
