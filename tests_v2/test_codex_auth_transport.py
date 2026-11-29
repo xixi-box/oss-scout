@@ -76,7 +76,7 @@ def test_feishu_transport_status_does_not_mislabel_a_login_problem(tmp_path, mon
     monkeypatch.setattr(fm.fb, "configured", lambda _: True)
     monkeypatch.setattr(fm.fb, "_binding_app_token", lambda _: "base")
     monkeypatch.setattr(fm.fb, "load_binding", lambda _: {"app_token": "base", "model_table_id": "table",
-        "model_table_layout": 6, "model_table_name": fm.TABLE})
+        "model_table_layout": fm.MODEL_TABLE_LAYOUT, "model_table_name": fm.TABLE})
     monkeypatch.setattr(fm.fb, "load_records", lambda *args: {})
     created = []
     monkeypatch.setattr(fm, "_table_request", lambda url, method, path, payload:
@@ -100,7 +100,7 @@ def test_switching_to_codex_allows_a_busy_configured_session(tmp_path, monkeypat
     monkeypatch.setattr(fm.fb, "configured", lambda _: True)
     monkeypatch.setattr(fm.fb, "_binding_app_token", lambda _: "base")
     monkeypatch.setattr(fm.fb, "load_binding", lambda _: {"app_token": "base", "model_table_id": "table",
-        "model_table_layout": 6, "model_table_name": fm.TABLE})
+        "model_table_layout": fm.MODEL_TABLE_LAYOUT, "model_table_name": fm.TABLE})
     monkeypatch.setattr(fm.fb, "load_records", lambda *args: records)
     updated = []
     monkeypatch.setattr(fm, "_table_request", lambda url, method, path, payload:
