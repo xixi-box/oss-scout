@@ -16,6 +16,7 @@ DEFAULT_OPENCODE_BASE = "https://opencode.ai/zen/go/v1"
 OPENAI_BASE = "https://api.openai.com/v1"
 OPENAI_DEFAULTS = {"opencode_openai_base": OPENAI_BASE, "opencode_openai_model": "gpt-6.2-sol",
                    "opencode_openai_variant": "medium", "opencode_openai_key": ""}
+OPENAI_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 OPENAI_SECRET = "OPENCODE_OPENAI_API_KEY"
 MODEL_PATTERNS = {"repair_model": r"opencode-go/[\w.-]+", "reply_model": r"(?:opencode-go/)?[\w.-]+",
                   "codiv_model": r"[\w./-]+", "codex_model": r"[\w.-]*"}
@@ -130,7 +131,7 @@ def openai_profile_error(profile: dict) -> str:
     model = profile["opencode_openai_model"]
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}", model):
         return "OpenAI 模型名格式有误，请填写模型 ID。"
-    if profile["opencode_openai_variant"] not in {"", "low", "medium", "high", "xhigh", "max"}:
+    if profile["opencode_openai_variant"] not in ("", *OPENAI_REASONING_EFFORTS):
         return "OpenAI 思考强度请选择默认、low、medium、high、xhigh 或 max。"
     key = profile["opencode_openai_key"]
     if not key or len(key) > 512 or not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):

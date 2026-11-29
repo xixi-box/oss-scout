@@ -135,10 +135,19 @@ class OpenCodeClient:
             runtime_config["permission"] = {
                 "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}
         if official_openai:
-            from ..console_models import OPENAI_BASE
+            from ..console_models import OPENAI_BASE, OPENAI_DEFAULTS, OPENAI_REASONING_EFFORTS
             child_env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "true"
             runtime_config.setdefault("permission", {"bash": "allow", "webfetch": "deny", "edit": "allow"})
-            runtime_config["provider"] = {"openai": {"options": {"baseURL": OPENAI_BASE}}}
+            default_model = OPENAI_DEFAULTS["opencode_openai_model"]
+            provider = {"options": {"baseURL": OPENAI_BASE}}
+            if model == f"openai/{default_model}":
+                # OpenCode's bundled catalog can lag the official OpenAI API.
+                provider["models"] = {default_model: {
+                    "name": "GPT-6.2 Sol", "reasoning": True, "tool_call": True,
+                    "limit": {"context": 1050000, "input": 922000, "output": 128000},
+                    "variants": {effort: {"reasoningEffort": effort} for effort in OPENAI_REASONING_EFFORTS},
+                }}
+            runtime_config["provider"] = {"openai": provider}
         if runtime_config:
             child_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(runtime_config)
         last: tuple[bool, str] = (False, "")

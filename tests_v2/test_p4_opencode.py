@@ -98,6 +98,8 @@ def test_openai_run_uses_native_provider_and_medium(monkeypatch):
         assert kwargs["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "true"
         config = json.loads(kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
         assert config["provider"]["openai"]["options"]["baseURL"] == "https://api.openai.com/v1"
+        model = config["provider"]["openai"]["models"]["gpt-6.2-sol"]
+        assert model["tool_call"] and model["variants"]["medium"]["reasoningEffort"] == "medium"
         return CompletedProcess(cmd, 0, stdout="OK", stderr="")
 
     client = OpenCodeClient()
