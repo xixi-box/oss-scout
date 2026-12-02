@@ -79,14 +79,15 @@ def test_existing_published_pr_wins_over_a_communication_failure(tmp_path,monkey
     ledger.close()
 
 
-@pytest.mark.parametrize("case", ["temporary", "active", "lookup_failed", "published", "permanent"])
+@pytest.mark.parametrize("case", ["temporary", "active", "lookup_failed", "published", "permanent", "authorized_failure"])
 def test_old_claim_without_publication_row_reconciles_automatically(tmp_path, monkeypatch, case):
     key, ledger = writer(tmp_path)
     ledger.finish_publication("job-one")
     path = tmp_path / "queue/candidates.json"
     entry = json.loads(path.read_text())[key]
     job_id = "job-64f33c8f-b384-4e44-bb04-4972fefda36a"
-    entry.update(status="escalated", repair_job_id=job_id, retry_authorized_job_id=job_id,
+    entry.update(status="reconciling" if case == "authorized_failure" else "escalated",
+                 repair_job_id=job_id, retry_authorized_job_id=job_id,
                  repair_run_id="123")
     entry.pop("dispatch_job_id")
     entry.pop("dispatch_started_at")
@@ -104,16 +105,24 @@ def test_old_claim_without_publication_row_reconciles_automatically(tmp_path, mo
 
     reason = ("manual_publication_required: contributor confirmation" if case == "permanent"
               else "publication issue, comments, timeline or PR search is incomplete")
+    if case == "authorized_failure":
+        reason = "OpenCode: You have no credits remaining"
     monkeypatch.setattr(pipeline, "gh_read", read)
     monkeypatch.setattr(pipeline.ActionsBackend, "collect", lambda *_: {
-        "job_id": job_id, "outcome": "blocked", "base_sha": "a" * 40, "unverified_items": [reason],
+        "job_id": job_id, "outcome": "failed" if case == "authorized_failure" else "blocked",
+        "base_sha": "a" * 40, "unverified_items": [reason],
     })
-    resolved = case in {"temporary", "published", "permanent"}
+    resolved = case in {"temporary", "published", "permanent", "authorized_failure"}
     assert pipeline.recover_pending_publication(tmp_path) == resolved
     saved = json.loads(path.read_text(encoding="utf-8"))[key]
-    assert saved["status"] == {"temporary": "staged", "published": "pr_open",
+    assert saved["status"] == {"temporary": "staged", "published": "pr_open", "authorized_failure": "staged",
                                "permanent": "aborted_no_evidence"}.get(case, "escalated")
-    assert ledger.try_claim(TZ, key, retry_failed=True)[0] == (case == "temporary")
+    assert not ledger.try_claim(TZ, key)[0]
+    assert ledger.try_claim(TZ, key, retry_failed=True)[0] == (case in {"temporary", "authorized_failure"})
+    if case == "authorized_failure":
+        assert saved["rescreen_pending"] and pipeline._eligible(saved)
+        assert saved["retry_authorized_job_id"] == job_id
+        assert not ledger.try_claim(TZ, key, retry_failed=True)[0]
     if case == "temporary":
         assert saved["rescreen_pending"] and not pipeline._eligible(saved)
     if case == "published":

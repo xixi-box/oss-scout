@@ -322,6 +322,17 @@ def _reconcile_publication(ledger: ClaimLedger, tz_name: str, *, root: Path | No
             if candidate is not None:
                 if communication_retry:
                     extra.update(_communication_retry_fields(candidate, job_id, reason, tz_name))
+                elif (legacy_head and not pr and status == "aborted_no_evidence"
+                      and candidate.get("status") == "reconciling"
+                      and candidate.get("repair_job_id") == job_id and _authorized_retry(candidate)):
+                    # The previous writer is confirmed finished and unpublished.
+                    # Reconciliation must honor the existing one-time retry.
+                    now = business_now(tz_name)
+                    ledger.release_claim(actual_key, tz_name, now=now)
+                    status = "staged"
+                    extra.update(rescreen_pending=True, eligible_at=now.isoformat(),
+                                 screen_retry_at=None, scheduled_consume_day=now.date().isoformat(),
+                                 abort_reason="旧任务已结束且未发布 PR，恢复已授权重试")
                 elif not pr and result.get("outcome") == "succeeded":
                     from .delivery_recovery import publication_retry_fields
                     retry_fields = publication_retry_fields(root, candidate, publication,
