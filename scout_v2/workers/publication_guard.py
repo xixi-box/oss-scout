@@ -16,7 +16,7 @@ from ..git_host import assignment_facts, gh_read, issue_item_coverage, recheck_c
 from .quality_gate import check_delivery_scope, check_patch_path, patch_files
 
 
-_OPEN_PR_CAPS = {"nousresearch/hermes-agent": 5}
+_OPEN_PR_CAPS = {"nousresearch/hermes-agent": 5, "github/spec-kit": 3}
 _LOG = logging.getLogger(__name__)
 
 
@@ -28,11 +28,13 @@ def _valid_repo(value) -> bool:
 def check_open_pr_capacity(repo: str, actor: str, cap: int | None = None, *, has_write: bool = False) -> dict:
     """Count open PRs including drafts only where a repository cap is known.
 
-    Hermes' five-open-PR cap is documented by contributors in #131859 and
-    github.com/cli/cli/issues/14874. Unknown repositories have no guessed cap.
+    Spec Kit requests explicit consent above three open PRs. The unattended
+    workflow stops at three. Hermes' cap applies to external contributors.
     This reads state only; it never creates a probe PR or closes existing PRs.
     """
-    limit = (_OPEN_PR_CAPS.get(repo.lower()) if not has_write else None) if cap is None else cap
+    if cap is None and (not has_write or repo.lower() == "github/spec-kit"):
+        cap = _OPEN_PR_CAPS.get(repo.lower())
+    limit = cap
     result = {"ok": True, "count": None, "limit": limit}
     if limit is None:
         return result

@@ -337,6 +337,15 @@ def test_platform_cap_exempts_writers_but_explicit_cap_still_applies(monkeypatch
     assert not guard.check_open_pr_capacity("NousResearch/hermes-agent", "maintainer", 2, has_write=True)["ok"]
 
 
+@pytest.mark.parametrize("count", [2, 3])
+def test_spec_kit_cap_counts_drafts_even_for_writers(monkeypatch, count):
+    monkeypatch.setattr(guard.subprocess, "run", lambda *a, **kw: SimpleNamespace(
+        returncode=0, stdout=json.dumps([{"number": i + 1, "isDraft": True} for i in range(count)])))
+    result = guard.check_open_pr_capacity("GitHub/spec-kit", "xixi-box", has_write=True)
+    assert result["ok"] is (count < 3)
+    assert (result["count"], result["limit"]) == (count, 3)
+
+
 def structured_reports(tmp_path, report, *, secret=False):
     for stage in ("base", "patched"):
         raw = f'<testsuite><testcase name="case">{stage}</testcase></testsuite>\r\n'.encode()

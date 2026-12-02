@@ -185,7 +185,7 @@ def test_slow_machine_disk_io_keeps_health_and_heartbeat_responsive(tmp_path, mo
     body = {"issues": []}
     if slow_path == "telemetry":
         body.update(coarse_completed_at=business_now().isoformat(), coarse_rejected=[
-            {"repo": "milvus-io/milvus", "number": 55613, "reason": "not_open_unassigned_issue"}])
+            {"repo": "quarkiverse/quarkus-mcp-server", "number": 123, "reason": "not_open_unassigned_issue"}])
 
     async def check():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:

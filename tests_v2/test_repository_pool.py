@@ -50,6 +50,11 @@ def test_exact_pool_and_discovery_boundaries():
     assert not monitored_repo("kubernetes-sigs/agent-sandbox")
     assert not monitored_repo("Mintplex-Labs/anything-llm")
     assert not monitored_repo("docker/compose")  # Removed from this version.
+    for repo in ("redis/redis-py", "NousResearch/hermes-agent", "AgentClientProtocol/agent-client-protocol",
+                 "langgenius/dify", "istio/istio", "milvus-io/milvus"):
+        assert not monitored_repo(repo)
+        assert not scans_issues(repo)
+    assert external["github/spec-kit"]["max_open_prs"] == 3
 
 
 def test_fastmcp_assignment_or_explicit_exemption():
@@ -66,6 +71,12 @@ def test_fastmcp_assignment_or_explicit_exemption():
     ("apache/camel-quarkus", "GraalVM"),
     ("project-zot/zot", "DCO"),
     ("symfony/ai", "PHPUnit"),
+    ("oomol-lab/open-connector", "npm run fix-check"),
+    ("thedotmack/claude-mem", "bundle build"),
+    ("quarkiverse/quarkus-mcp-server", "Maven"),
+    ("openkruise/agents", "make test"),
+    ("awslabs/mcp", "RFC"),
+    ("github/spec-kit", "Assisted-by"),
 ])
 def test_replacement_rules_reach_screening_repair_and_feishu(monkeypatch, repo, scope):
     from dashboard.data import repo_rules_text

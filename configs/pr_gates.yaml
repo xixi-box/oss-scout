@@ -39,9 +39,9 @@ repositories:
   google/adk-go: {requires_invite: false}
   modelcontextprotocol/ruby-sdk: {requires_invite: false}
   opensandbox-group/OpenSandbox: {requires_invite: false}
-  milvus-io/milvus: {requires_invite: false}
+  oomol-lab/open-connector: {requires_invite: false}
   modelcontextprotocol/php-sdk: {requires_invite: false}
-  NousResearch/hermes-agent: {requires_invite: false}
+  thedotmack/claude-mem: {requires_invite: false}
   HKUDS/LightRAG: {requires_invite: false}
   volcengine/OpenViking: {requires_invite: false}
   Tencent/WeKnora: {requires_invite: false}
@@ -51,22 +51,22 @@ repositories:
   oceanbase/powercontext: {requires_invite: false}
   HKUDS/RAG-Anything: {requires_invite: false}
   pydantic/logfire: {requires_invite: false}
-  langgenius/dify: {requires_invite: false}
+  quarkiverse/quarkus-mcp-server: {requires_invite: false}
   lancedb/lancedb: {requires_invite: false}
   pydantic/monty: {requires_invite: false}
   kagent-dev/kagent: {requires_invite: false}
-  AgentClientProtocol/agent-client-protocol: {requires_invite: false}
+  openkruise/agents: {requires_invite: false}
   firecracker-microvm/firecracker: {requires_invite: false}
   webdriverio/webdriverio: {requires_invite: false}
   puppeteer/puppeteer: {requires_invite: false}
   apache/camel-quarkus: {requires_invite: false}
   traefik/traefik: {requires_invite: false}
-  istio/istio: {requires_invite: false}
+  awslabs/mcp: {requires_invite: false}
   pypa/virtualenv: {requires_invite: false}
   tox-dev/tox: {requires_invite: false}
   prettier/prettier: {requires_invite: false}
   pypa/pipx: {requires_invite: false}
-  redis/redis-py: {requires_invite: false}
+  github/spec-kit: {requires_invite: false}
   woodpecker-ci/woodpecker: {requires_invite: false}
   dapr/dapr: {requires_invite: false}
   nestjs/nest: {requires_invite: false}

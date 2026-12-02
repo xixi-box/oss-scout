@@ -80,19 +80,53 @@ def test_exact_verified_patch_can_be_delivered_by_either_agent(delivered, monkey
     assert publish_remote.publish_from_env(payload, repo, out)["ok"]
 
 
-def test_real_publication_stages_only_the_verified_files(delivered, monkeypatch):
+def test_spec_kit_recovered_patch_keeps_original_agent_attribution(monkeypatch, tmp_path):
+    from scout_v2.workers import delivery_recovery
+
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    source = {"job_id": "original"}
+
+    def load(path, current_source, **target):
+        assert path == tmp_path / "verified-input" and current_source == source
+        assert target == {"repo": "github/spec-kit", "base_sha": "a" * 40, "issue_number": 123}
+        return {}, {"job": {"repair_agent": "opencode", "model": "source/model#high"}}
+
+    monkeypatch.setattr(delivery_recovery, "load_bundle", load)
+    job = {"job_id": "new", "repo": "github/spec-kit", "base_sha": "a" * 40,
+           "repair_agent": "codex", "model": "current-model#low", "verified_delivery_source": source,
+           "publish": {"issue_number": 123}}
+    trailer, disclosure, archive = publish_remote._spec_kit_attribution(job)
+    assert trailer == "OpenCode (model: source/model, autonomous)"
+    assert "`high`" in disclosure and "current-model" not in disclosure
+    assert archive["job_id"] == "new" and archive["model"] == "source/model#high"
+
+
+@pytest.mark.parametrize("upstream", ["pypa/pipx", "github/spec-kit"])
+def test_real_publication_stages_only_the_verified_files(delivered, monkeypatch, upstream):
     repo, out, payload, _ = delivered
+    payload["repo"] = upstream
+    payload["model"] = "provider/model-v1#medium"
     for kind in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{kind}_NAME", payload["repair_agent"])
         monkeypatch.setenv(f"GIT_{kind}_EMAIL", "tool@example.invalid")
     (repo / "accidental-output.txt").write_text("must stay local", encoding="utf-8")
-    payload["publish"].update(push_repo="fixture/fork", branch="fix/regression", base_branch="main")
+    payload["publish"].update(upstream=upstream, push_repo=f"fixture/{upstream.split('/')[-1]}",
+                              branch="fix/regression", base_branch="main")
     real_run = publish_remote._run
+    tool = {"opencode": "OpenCode", "codex": "Codex"}[payload["repair_agent"]]
 
     def run(args, cwd=None):
         if args[:2] == ["gh", "pr"]:
-            value = "[]" if "list" in args else "https://github.com/pypa/pipx/pull/123"
+            if "--body" in args:
+                body = args[args.index("--body") + 1]
+                if upstream == "github/spec-kit":
+                    assert all(value in body for value in ("## AI Disclosure", tool, "provider/model-v1", "medium", "autonomous"))
+                else:
+                    assert "## AI Disclosure" not in body
+            value = "[]" if "list" in args else f"https://github.com/{upstream}/pull/123"
             return subprocess.CompletedProcess(args, 0, value, "")
+        if args[0] == "gh":
+            raise AssertionError(f"publication test attempted an unstubbed GitHub command: {args[:3]}")
         if args[:2] == ["git", "push"]:
             files = real_run(["git", "show", "--pretty=", "--name-only", "HEAD"], cwd).stdout
             assert "test_regression.py" in files and "calc.py" in files
@@ -100,6 +134,12 @@ def test_real_publication_stages_only_the_verified_files(delivered, monkeypatch)
             identity = real_run(["git", "show", "-s", "--format=%an|%ae|%cn|%ce"], cwd).stdout.strip()
             expected = "wangshun|96341168+xixi-box@users.noreply.github.com"
             assert identity == expected + "|" + expected
+            trailers = real_run(["git", "show", "-s", "--format=%(trailers:only)"], cwd).stdout
+            assert "Signed-off-by:" in trailers
+            if upstream == "github/spec-kit":
+                assert f"Assisted-by: {tool} (model: provider/model-v1, autonomous)" in trailers
+            else:
+                assert "Assisted-by:" not in trailers
             return subprocess.CompletedProcess(args, 0, "", "")
         return real_run(args, cwd)
 

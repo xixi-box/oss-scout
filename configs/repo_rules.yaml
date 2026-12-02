@@ -1,6 +1,18 @@
 _meta:
   updated: '2026-11-15'
 rules:
+  oomol-lab/open-connector:
+    note: '按贡献指南运行 npm run fix-check 和受影响模块测试；数据库、原生传输或子进程改动还须运行相关探针。'
+  thedotmack/claude-mem:
+    note: '遵守 AGENTS.md 的观察器生命周期与状态约定，运行行为测试、根目录 TypeScript 检查和 bundle build。'
+  quarkiverse/quarkus-mcp-server:
+    note: '优先 JVM 可复现的小修，验证受影响的 Maven 模块和传输行为。'
+  openkruise/agents:
+    note: '优先可用 make test 验证的控制器修复；API 改动更新生成文件，依赖真实集群的行为须有相应验证。'
+  awslabs/mcp:
+    note: '只接受现有 MCP 服务的局部修复；新 MCP 服务先需 RFC，不自动实现。'
+  github/spec-kit:
+    note: '真实披露工具、模型、设置、运行方式和范围；每个 Agent 提交带 Assisted-by。同账号开放 PR 达 3 个即停止自动开 PR。'
   symfony/ai:
     note: Target main with component-prefixed titles and fill in the PR template.
       Link the issue, keep bug fixes backward compatible, and leave CHANGELOG.md and
@@ -37,8 +49,6 @@ rules:
     note: ''
   PyO3/pyo3:
     note: ''
-  redis/redis-py:
-    note: ''
   mark3labs/mcp-go:
     note: 按贡献指南增加回归测试并运行相关 Go 测试；协议改动注明规范章节，涉及 otel 子模块时单独测试。
   infiniflow/ragflow:
@@ -48,8 +58,6 @@ rules:
   NVIDIA/NeMo-Agent-Toolkit:
     note: Comment before implementation. Link the issue and sign off each commit.
   psf/black:
-    note: ''
-  istio/istio:
     note: ''
   pypa/pipx:
     note: ''
@@ -63,8 +71,6 @@ rules:
     note: ''
   firecracker-microvm/firecracker:
     note: ''
-  milvus-io/milvus:
-    note: sre-ci-robot 会自动跑 CI Loop（通报类，不是修复要求）
   envoyproxy/envoy:
     note: ''
   volcengine/OpenViking:

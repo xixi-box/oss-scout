@@ -103,15 +103,15 @@ repositories:
     note: 贡献指南采用DCO，代码提交需sign-off；未见强制先获分配或禁止Agent发布PR。
     pr_rules:
     - 贡献指南采用DCO，代码提交需sign-off；未见强制先获分配或禁止Agent发布PR。
-  milvus-io/milvus:
+  oomol-lab/open-connector:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: 云原生向量数据库
+    purpose: Agent SaaS 工具与 MCP 连接器网关
     merged_by_us: 0
-    note: AGENTS有AI协作提交示例，要求开发者最后sign-off；未见同文件明文授权无人监督发布。
+    note: 按贡献指南运行 npm run fix-check 和受影响模块测试；数据库、原生传输或子进程改动还须运行相关探针。
     pr_rules:
-    - AGENTS有AI协作提交示例，要求开发者最后sign-off；未见同文件明文授权无人监督发布。
+    - 按贡献指南运行 npm run fix-check 和受影响模块测试；数据库、原生传输或子进程改动还须运行相关探针。
   modelcontextprotocol/php-sdk:
     lane: open
     pool: formal
@@ -121,15 +121,15 @@ repositories:
     note: PHP Foundation与Symfony协作的SDK，有Agent指南；已查未见本人撰写专有字段/强制指派/AI识别关闭。
     pr_rules:
     - PHP Foundation与Symfony协作的SDK，有Agent指南；已查未见本人撰写专有字段/强制指派/AI识别关闭。
-  NousResearch/hermes-agent:
+  thedotmack/claude-mem:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: CLI、消息网关与插件化个人Agent
+    purpose: 编码 Agent 的持久记忆与上下文管理
     merged_by_us: 0
-    note: 提供完整Agent/测试规范；所查未见全面AI发布禁令；敏感核心路径仍需对应维护者审查。
+    note: 遵守 AGENTS.md 的观察器生命周期与状态约定，运行行为测试、根目录 TypeScript 检查和 bundle build。
     pr_rules:
-    - 提供完整Agent/测试规范；所查未见全面AI发布禁令；敏感核心路径仍需对应维护者审查。
+    - 遵守 AGENTS.md 的观察器生命周期与状态约定，运行行为测试、根目录 TypeScript 检查和 bundle build。
   HKUDS/LightRAG:
     lane: open
     pool: formal
@@ -218,15 +218,15 @@ repositories:
     note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
-  langgenius/dify:
+  quarkiverse/quarkus-mcp-server:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: Agent、RAG与LLM应用工作流平台
+    purpose: Java MCP 服务端与传输层
     merged_by_us: 0
-    note: 贡献指南欢迎AI辅助，要求理解、验证、具体问题/方案/真实测试说明；普通流程需关联issue，未见禁止AI生成所有描述或强制先指派。
+    note: 优先 JVM 可复现的小修，验证受影响的 Maven 模块和传输行为。
     pr_rules:
-    - 贡献指南欢迎AI辅助，要求理解、验证、具体问题/方案/真实测试说明；普通流程需关联issue，未见禁止AI生成所有描述或强制先指派。
+    - 优先 JVM 可复现的小修，验证受影响的 Maven 模块和传输行为。
   lancedb/lancedb:
     lane: open
     pool: formal
@@ -257,15 +257,15 @@ repositories:
     - Small bug fixes may use the direct PR workflow. Large changes, features and refactors require prior discussion and an agreed plan; do not automate those. Respect existing assignments, claims and maintainer intent.
     - Sign off every commit, use a Conventional Commit PR title, and target main. Read CONTRIBUTING.md, AGENTS.md and applicable nested guidance.
     - Add real E2E coverage for public APIs, persistence, runtime lifecycle and Kubernetes behavior when required. Stop if required cluster or service validation cannot be completed; do not substitute mocks for required E2E.
-  AgentClientProtocol/agent-client-protocol:
+  openkruise/agents:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: 编辑器与编码Agent交互协议及schema库
+    purpose: Kubernetes Agent 沙箱控制器
     merged_by_us: 0
-    note: 明确不要求CLA，按普通PR流程；重大协议变更需RFD，不能当成普通修复自动做。
+    note: 优先可用 make test 验证的控制器修复；API 改动更新生成文件，依赖真实集群的行为须有相应验证。
     pr_rules:
-    - 明确不要求CLA，按普通PR流程；重大协议变更需RFD，不能当成普通修复自动做。
+    - 优先可用 make test 验证的控制器修复；API 改动更新生成文件，依赖真实集群的行为须有相应验证。
   firecracker-microvm/firecracker:
     lane: open
     pool: formal
@@ -314,15 +314,15 @@ repositories:
     note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
-  istio/istio:
+  awslabs/mcp:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: 服务网格与流量、安全、可观测性
+    purpose: AWS 云服务的 MCP 工具集合
     merged_by_us: 0
-    note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
+    note: 只接受现有 MCP 服务的局部修复；新 MCP 服务先需 RFC，不自动实现。
     pr_rules:
-    - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
+    - 只接受现有 MCP 服务的局部修复；新 MCP 服务先需 RFC，不自动实现。
   pypa/virtualenv:
     lane: open
     pool: formal
@@ -359,15 +359,16 @@ repositories:
     note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
-  redis/redis-py:
+  github/spec-kit:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: Redis Python 客户端
+    purpose: 编码 Agent 的规格驱动开发工具
     merged_by_us: 0
-    note: 贡献指南提供agent skills；PR模板有AI disclosure，作者须理解每一行。
+    max_open_prs: 3
+    note: 真实披露工具、模型、设置、运行方式和范围；每个 Agent 提交带 Assisted-by。同账号开放 PR 达 3 个即停止自动开 PR。
     pr_rules:
-    - 贡献指南提供agent skills；PR模板有AI disclosure，作者须理解每一行。
+    - 真实披露工具、模型、设置、运行方式和范围；每个 Agent 提交带 Assisted-by。同账号开放 PR 达 3 个即停止自动开 PR。
   woodpecker-ci/woodpecker:
     lane: open
     pool: formal

@@ -111,6 +111,8 @@ def publish(repo_dir: Path, patch_file: Path, publish_cfg: dict) -> dict:
     if not (push_repo and upstream and branch and title):
         return {"ok": False, "error": "publish config incomplete "
                                       "(need push_repo/upstream/branch/title)"}
+    if upstream.lower() == "github/spec-kit" and not publish_cfg.get("assisted_by"):
+        return {"ok": False, "error": "Spec Kit requires agent attribution before publication"}
     assignment_rule = publish_cfg.get("assignment_rule") or {}
     if assignment_rule.get("requires_assignment"):
         from ..git_host import assignment_facts, gh_read
@@ -216,7 +218,8 @@ def publish(repo_dir: Path, patch_file: Path, publish_cfg: dict) -> dict:
     if upstream.lower() == "apache/rocketmq":
         tool = "Codex" if publish_cfg.get("repair_agent") == "codex" else "OpenCode"
         commit_message.append(f"Generated-by: {tool}")
-    ci = commit_as_owner(repo_dir, "\n\n".join(commit_message))
+    trailers = (f"Assisted-by: {publish_cfg['assisted_by']}",) if upstream.lower() == "github/spec-kit" else ()
+    ci = commit_as_owner(repo_dir, "\n\n".join(commit_message), trailers=trailers)
     if ci.returncode != 0:
         return {"ok": False, "error": f"commit failed: {ci.stderr[-200:]}"}
 
@@ -248,6 +251,29 @@ def publish(repo_dir: Path, patch_file: Path, publish_cfg: dict) -> dict:
                 return {"ok": True, "pr": url, "branch": branch, "note": "already existed"}
         return {"ok": False, "error": f"pr create failed: {err[-250:]}"}
     return {"ok": True, "pr": (pr.stdout or "").strip(), "branch": branch, "created": True}
+
+
+def _spec_kit_attribution(job: dict) -> tuple[str, str, dict]:
+    origin = job
+    if source := job.get("verified_delivery_source"):
+        from .delivery_recovery import load_bundle
+        _, manifest = load_bundle(Path(os.environ["RUNNER_TEMP"]) / "verified-input", source,
+                                  repo=job["repo"], base_sha=job["base_sha"],
+                                  issue_number=job["publish"]["issue_number"])
+        origin = manifest["job"]
+    agent = {"codex": "Codex", "opencode": "OpenCode"}.get(origin.get("repair_agent"))
+    selection = origin.get("model") or ""
+    if not agent or not isinstance(selection, str) or not re.fullmatch(r"[A-Za-z0-9_./:#@-]{0,200}", selection):
+        raise ValueError("Spec Kit agent attribution is unavailable")
+    model, _, variant = selection.partition("#")
+    model = model if model and model != "default" else "unknown"
+    trailer = f"{agent} (model: {model}, autonomous)"
+    settings = variant or "CLI default"
+    body = ("## AI Disclosure\n\n- [x] I **did** use AI assistance (details below).\n\n"
+            f"**AI disclosure:** {agent} ran in autonomous mode with model `{model}` "
+            f"and reasoning or variant `{settings}`. It assisted with implementing and "
+            "validating the change and preparing this pull request.")
+    return trailer, body, {**job, "repair_agent": origin["repair_agent"], "model": selection}
 
 
 def publish_from_env(job_dict: dict, repo_dir: Path, out_dir: Path) -> dict | None:
@@ -284,6 +310,13 @@ def publish_from_env(job_dict: dict, repo_dir: Path, out_dir: Path) -> dict | No
             and "\r" not in generated_title):
         cfg["title"] = generated_title.strip()
     cfg["body"] = _rewrite_body(cfg, out_dir, repair_agent=job_dict.get("repair_agent") or "opencode")
+    archive_job = job_dict
+    if upstream.lower() == "github/spec-kit":
+        try:
+            cfg["assisted_by"], disclosure, archive_job = _spec_kit_attribution(job_dict)
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "Spec Kit agent attribution is unavailable"}
+        cfg["body"] += "\n\n" + disclosure
     evidence = refresh_publication_evidence(job_dict, cfg)
     (out_dir / "publication-evidence.json").write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -302,7 +335,7 @@ def publish_from_env(job_dict: dict, repo_dir: Path, out_dir: Path) -> dict | No
             result["failure_kind"] = "publication_permission_denied"
     (out_dir / "publish.json").write_text(json.dumps(result, ensure_ascii=False, indent=1),
                                           encoding="utf-8")
-    saved = preserve_verified_bundle(job_dict, out_dir, result)
+    saved = preserve_verified_bundle(archive_job, out_dir, result)
     (out_dir / "archive-status.json").write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
     print("##OSSCOUT_PUBLISH##" + json.dumps(result, ensure_ascii=False))
     return result

@@ -981,7 +981,7 @@ def test_exact_roster_is_preserved():
     assert set(worker) == {repo for repo in monitored if repos["repositories"][repo]["issue_scan"]}
     assert set(gates["repositories"]) == set(worker) | {"clickhouse/clickhouse"}
     assert all(repos["repositories"][repo]["lane"] == "open" for repo in set(worker))
-    assert {"rancher/rancher", "langgenius/dify", "dapr/dapr", "PrefectHQ/fastmcp"} <= monitored
+    assert {"rancher/rancher", "quarkiverse/quarkus-mcp-server", "dapr/dapr", "PrefectHQ/fastmcp"} <= monitored
     assert {"mark3labs/mcp-go", "gptme/gptme"} <= monitored
     assert "project-zot/zot" in worker
     assert {"bytecodealliance/wasm-tools", "bytecodealliance/wasmtime"}.isdisjoint(worker)
