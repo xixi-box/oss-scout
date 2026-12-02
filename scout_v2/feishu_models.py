@@ -203,7 +203,16 @@ def sync_model_settings(root: Path, model_lock) -> str:
                     status = " · ChatGPT 已登录" if auth_ready(root) else " · 待登录 ChatGPT"
                 desired["应用状态"] = ("；".join(errors) if errors else "已同步") + status
             if existing:
-                changed = {key: value for key, value in desired.items() if remote.get(key) != value}
+                changed = {}
+                for column, value in desired.items():
+                    previous = remote.get(column)
+                    setting = columns.get(column)
+                    # Feishu may return a number column as text. A type-only
+                    # difference must not write an older snapshot over an edit.
+                    if setting in _LIMIT_KEYS:
+                        previous = _field_value(previous, setting)
+                    if previous != (str(value) if setting in _LIMIT_KEYS else value):
+                        changed[column] = value
                 if changed:
                     updates.append({"record_id": existing["record_id"], "fields": changed})
             else:

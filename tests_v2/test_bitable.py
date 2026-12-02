@@ -637,6 +637,19 @@ def test_feishu_model_settings_migrates_and_applies_two_provider_rows(tmp_path, 
     running = records["运行设置"]["fields"]
     assert running["候选池大小"] == 10
     assert running["每日 PR 额度"] == 5
+    # Feishu can return number fields as strings. Neither an unchanged cell nor
+    # a newly accepted edit should be written back just to change its type.
+    running.update({"候选池大小": "50", "每日 PR 额度": "5"})
+    fm.sync_model_settings(tmp_path, lock)
+    assert read_models(tmp_path)["candidate_pool_size"] == "50"
+    running["候选池大小"] = "50"
+    count = len(requests)
+    fm.sync_model_settings(tmp_path, lock)
+    assert len(requests) == count
+    running["候选池大小"] = "100"
+    fm.sync_model_settings(tmp_path, lock)
+    assert read_models(tmp_path)["candidate_pool_size"] == "100"
+    assert len(requests) == count
     running.update({"候选池大小": 12.0, "每日 PR 额度": 7})
     fm.sync_model_settings(tmp_path, lock)
     assert read_models(tmp_path)["candidate_pool_size"] == "12"
