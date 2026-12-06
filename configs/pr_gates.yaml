@@ -29,10 +29,11 @@ cla:
   # gemini-cli（Google CLA，cla.developers.google.com）。签一次终身有效
 
 repositories:
+  AstrBotDevs/AstrBot: {requires_invite: false}
+  ollama/ollama: {requires_invite: false}
   kgateway-dev/kgateway: {requires_invite: false}
   NVIDIA/NeMo-Agent-Toolkit: {requires_invite: false, claim_comment: true}
   punkpeye/fastmcp: {requires_invite: false}
-  bytedance/deer-flow: {requires_invite: false}
   infiniflow/ragflow: {requires_invite: false}
   obot-platform/obot: {requires_invite: false}
   The-PR-Agent/pr-agent: {requires_invite: false}
@@ -76,10 +77,8 @@ repositories:
   agronholm/anyio: {requires_invite: false}
   prometheus/alertmanager: {requires_invite: false}
   rancher/rancher: {requires_invite: false}
-  prometheus/prometheus: {requires_invite: false, claim_comment: true}
   redis/go-redis: {requires_invite: false}
   project-zot/zot: {requires_invite: false}
-  agentgateway/agentgateway: {requires_invite: false}
   mark3labs/mcp-go: {requires_invite: false}
   gptme/gptme: {requires_invite: false, claim_comment: true}
   clickhouse/clickhouse: {requires_invite: false}

@@ -1,6 +1,10 @@
 _meta:
   updated: '2026-11-15'
 rules:
+  AstrBotDevs/AstrBot:
+    note: "关联问题，使用 Conventional Commit 风格的 PR 标题；按 AGENTS.md 优先复用现有测试并提供可核对的结果，改 WebUI 时同步相关中英文文档。"
+  ollama/ollama:
+    note: "仅处理已有 issue 中可局部验证的小修；非平凡改动须先与维护者讨论。提交标题按 package: description，保留行为测试证据。"
   oomol-lab/open-connector:
     note: '按贡献指南运行 npm run fix-check 和受影响模块测试；数据库、原生传输或子进程改动还须运行相关探针。'
   thedotmack/claude-mem:

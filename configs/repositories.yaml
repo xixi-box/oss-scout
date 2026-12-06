@@ -39,15 +39,34 @@ repositories:
     note: 仓内未找到独立贡献/AI政策文档；README和全部两个workflow未见指派/AI自动关闭门槛。
     pr_rules:
     - 仓内未找到独立贡献/AI政策文档；README和全部两个workflow未见指派/AI自动关闭门槛。
-  bytedance/deer-flow:
+  AstrBotDevs/AstrBot:
     lane: open
     pool: formal
     issue_scan: true
+    purpose: Python 消息平台与多模型 Agent 框架
+    merged_by_us: 0
+    note: "关联问题，使用 Conventional Commit 风格的 PR 标题；按 AGENTS.md 优先复用现有测试并提供可核对的结果，改 WebUI 时同步相关中英文文档。"
+    pr_rules:
+    - "关联问题，使用 Conventional Commit 风格的 PR 标题；按 AGENTS.md 优先复用现有测试并提供可核对的结果，改 WebUI 时同步相关中英文文档。"
+  ollama/ollama:
+    lane: open
+    pool: formal
+    issue_scan: true
+    purpose: Go 本地模型运行时与 Agent 推理接口
+    merged_by_us: 0
+    note: "仅处理已有 issue 中可局部验证的小修；非平凡改动须先与维护者讨论。提交标题按 package: description，保留行为测试证据。"
+    pr_rules:
+    - "仅处理已有 issue 中可局部验证的小修；非平凡改动须先与维护者讨论。提交标题按 package: description，保留行为测试证据。"
+  bytedance/deer-flow:
+    lane: observe
+    pool: honor
+    issue_scan: false
     purpose: 研究、编程与长任务 Agent 框架
     merged_by_us: 0
     note: 每个PR必须填写AI工具、使用方式及人工阅读理解和承担责任的确认。纳入建议不豁免该要求，不自动代勾人审项。
     pr_rules:
     - 每个PR必须填写AI工具、使用方式及人工阅读理解和承担责任的确认。纳入建议不豁免该要求，不自动代勾人审项。
+    review_reason: "DeerFlow 暂停新增扫描与修复，保留存量 PR 跟踪"
   infiniflow/ragflow:
     lane: open
     pool: formal
@@ -451,14 +470,15 @@ repositories:
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
   prometheus/prometheus:
-    lane: open
-    pool: formal
-    issue_scan: true
+    lane: observe
+    pool: honor
+    issue_scan: false
     purpose: 监控与时序数据库
     merged_by_us: 0
     note: 优先个人账号或声明人类负责人；合并要求两双人眼，无人负责的机器人PR需两名维护者批准。
     pr_rules:
     - 优先个人账号或声明人类负责人；合并要求两双人眼，无人负责的机器人PR需两名维护者批准。
+    review_reason: "Prometheus 暂停新增扫描与修复，保留存量 PR 跟踪"
   redis/go-redis:
     weight: 1
     lane: open
@@ -481,14 +501,15 @@ repositories:
     - 关联目标 issue，按 PR 模板填写真实测试结果；涉及用户可见变化时按模板补充发布说明。
     - 提交遵循 Conventional Commits 并附 DCO 签名；需要集成测试时保留实测结果。
   agentgateway/agentgateway:
-    lane: open
+    lane: observe
     pool: honor
-    issue_scan: true
+    issue_scan: false
     purpose: AI Agent、MCP 服务网关
     merged_by_us: 2
     note: 禁止Agent广泛扫描issue后提交 unsolicited fixes；描述、评论须人写。
     pr_rules:
     - 禁止Agent广泛扫描issue后提交 unsolicited fixes；描述、评论须人写。
+    review_reason: "AgentGateway 暂停新增扫描与修复，保留存量 PR 跟踪"
   mark3labs/mcp-go:
     lane: open
     pool: honor
