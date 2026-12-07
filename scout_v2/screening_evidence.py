@@ -275,7 +275,29 @@ def coarse_delivery_scope_blocker(item: dict) -> str | None:
                               r"(?:\bneeds\b|job dependency|status-check condition)", action, re.I)):
             return "需要修改 CI 工作流"
 
-    return _unmerged_code_blocker(item, body)
+    return _foreign_source_blocker(item, body) or _unmerged_code_blocker(item, body)
+
+
+def _foreign_source_blocker(item: dict, body: str) -> str | None:
+    # A cross-project reference is common in integrations. Require a concrete
+    # source path paired with a call site, and verify the path is missing here.
+    paths = set(re.findall(
+        r"`((?:[\w.-]+/)+[\w.-]+\.(?:py|go|rs|tsx?|jsx?|java|cpp|c|cs))`[ \t]+`[\w.]+\([^\n`]*\)`",
+        body,
+    ))
+    if not paths or len(paths) > 4:
+        return None
+    projects = re.findall(
+        r"(?:https://github\.com/|\()[ \t]*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",
+        body,
+    )
+    repo = item["repo"]
+    if not any(project.lower() != repo.lower() for project in projects):
+        return None
+    if any(_get(f"repos/{repo}/contents/{quote(path, safe='/')}", optional=True) is not None
+           for path in sorted(paths)):
+        return None
+    return f"报告涉及其他项目，当前仓库默认分支缺少所述源码 · {', '.join(sorted(paths))}"
 
 
 def _unmerged_code_blocker(item: dict, body: str) -> str | None:
@@ -283,6 +305,8 @@ def _unmerged_code_blocker(item: dict, body: str) -> str | None:
     reported_head = re.search(r"\bhead\s+`?([0-9a-f]{7,40})\b", body, re.I)
     source = re.search(r"\b(?:found by [^\n.]{1,100}\breviewer|(?:notes|findings) from the consensus gate)"
                        r" on\s+`?", body, re.I)
+    followup = re.search(r"^Follow[- ]up from\s+", body, re.I | re.M)
+    symbol = None
     checks = []
     if reported_head and source and re.search(r"\bfollow[- ]ups?\b", body, re.I):
         reference = _PR_REFERENCE.match(body, source.end())
@@ -297,6 +321,9 @@ def _unmerged_code_blocker(item: dict, body: str) -> str | None:
                 snippets = re.findall(r"`([^`]+)`", line[affected.end():])
                 checks.extend((affected[1], snippet) for snippet in snippets
                               if re.search(r"\([^()]*\)| == ", snippet))
+    elif reported_head and followup:
+        reference = _PR_REFERENCE.match(body, followup.end())
+        symbol = re.search(r"`([A-Z][\w]*)\.([a-z_][\w]*)\([^\n`]*\)`", body)
     elif repo.lower() == "agentgateway/agentgateway" and re.search(
             r"\bJWKS\b", item.get("title") or "", re.I):
         observed = re.search(r"^Observed with\s+", body, re.I | re.M)
@@ -310,7 +337,7 @@ def _unmerged_code_blocker(item: dict, body: str) -> str | None:
                            "Err(e) if is_retryable_jwks_fetch_error(&e) && resources.retries_failed_fetches()"))
     else:
         return None
-    if not reference or not checks:
+    if not reference or not (checks or symbol):
         return None
     number = int(reference["url_number"] or reference["number"])
     target = reference["repo"] or reference["short_repo"] or repo
@@ -322,6 +349,20 @@ def _unmerged_code_blocker(item: dict, body: str) -> str | None:
             or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head)
             or (reported_head and not head.startswith(reported_head[1].lower()))):
         return None
+    if symbol:
+        # The report cites a symbol instead of a path. Resolve it from a small
+        # set of added Python files in the explicitly named and pinned PR.
+        files = _cached(("pr-files", repo.lower(), number, head), _PR_TTL, lambda:
+                        _get(f"repos/{repo}/pulls/{number}/files?per_page=100"))
+        if not isinstance(files, list) or len(files) >= 100:
+            return None
+        for file in files:
+            path = str(file.get("filename") or "")
+            patch = file.get("patch") or ""
+            if (file.get("status") == "added" and path.endswith(".py")
+                    and re.search(rf"(?m)^\+class {re.escape(symbol[1])}\b", patch)
+                    and re.search(rf"(?m)^\+\s+(?:async )?def {re.escape(symbol[2])}\s*\(", patch)):
+                checks.append((path, None))
     for path, snippet in list(dict.fromkeys(checks))[:4]:
         if snippet:
             default_file = _document(repo, path)

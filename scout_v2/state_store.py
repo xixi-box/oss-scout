@@ -284,6 +284,10 @@ class IssueInbox:
                     except sqlite3.OperationalError:
                         if name not in {r[1] for r in self.conn.execute("PRAGMA table_info(inbox)")}:
                             raise
+            # Completed receipts are retained for deduplication. Keep this
+            # index limited to rows workers can still consume.
+            self.conn.execute("CREATE INDEX IF NOT EXISTS inbox_pending_ready ON inbox(ready) "
+                              "WHERE done_version<version")
         except BaseException:
             self.conn.close()
             raise
@@ -321,7 +325,7 @@ class IssueInbox:
         with _write_transaction(self.conn, self.root / "state/issue_inbox.sqlite3", "inbox.take"):
             for lane in order:
                 priority = "ready, rowid" if lane == "retry" else "rowid"
-                row = self.conn.execute("SELECT key,payload,version,attempts FROM inbox "
+                row = self.conn.execute("SELECT key,payload,version,attempts FROM inbox INDEXED BY inbox_pending_ready "
                                         "WHERE done_version<version AND ready<=? AND lease_until<=? "
                                         f"AND {lanes[lane]} ORDER BY {priority} LIMIT 1", (now, now)).fetchone()
                 if row:

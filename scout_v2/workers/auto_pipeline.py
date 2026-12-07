@@ -700,9 +700,9 @@ def candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen:
                     repo = work.get("repo") or key.rsplit("#", 1)[0]
                     backed = {candidate.lower() for candidate in ledger.reserved_candidates()}
                     unbacked = sum(k != key and k.lower() not in backed
-                                   and e.get("status") in ("staged", "running")
                                    and bool(e.get("direct_start_reserved_at") or e.get("dispatch_started_at")
-                                            or e.get("status") == "running") for k, e in queue.items())
+                                            or e.get("status") == "running")
+                                   for k, e in candidate_items(queue, {"staged", "running"}))
                     if ledger.dispatch_capacity(eng.tz_name, eng.max_claims_per_day)["available"] <= unbacked:
                         return {"id": key, "abort": "dispatcher busy"}
                     if not ledger.reserve_dispatch(eng.tz_name, eng.max_claims_per_day, job_id, repo, key):

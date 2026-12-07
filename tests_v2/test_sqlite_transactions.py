@@ -86,6 +86,30 @@ def test_legacy_inbox_migration_keeps_unknown_receipt_time(tmp_path):
         inbox.close()
 
 
+def test_inbox_take_uses_pending_index_with_completed_history(tmp_path):
+    inbox = IssueInbox(tmp_path)
+    statements = []
+    try:
+        inbox.conn.executemany(
+            "INSERT INTO inbox(key,payload,done_version) VALUES (?, '{}', 1)",
+            ((f"a/b#{number}",) for number in range(1, 101)),
+        )
+        inbox.put([{"repo": "a/b", "number": 101}])
+        inbox.conn.set_trace_callback(statements.append)
+        key, _, version, _ = inbox.take()
+        assert key == "a/b#101"
+        inbox.finish(key, version)
+        assert inbox.take() is None
+        inbox.conn.set_trace_callback(None)
+        selects = [sql for sql in statements if sql.startswith("SELECT key,payload")]
+        assert selects
+        for sql in selects:
+            plan = [row[-1] for row in inbox.conn.execute("EXPLAIN QUERY PLAN " + sql)]
+            assert any("inbox_pending_ready" in row for row in plan)
+    finally:
+        inbox.close()
+
+
 def test_queue_write_failure_releases_lock_and_keeps_original(tmp_path, monkeypatch):
     from scout_v2 import state_store
     (tmp_path / "queue").mkdir()

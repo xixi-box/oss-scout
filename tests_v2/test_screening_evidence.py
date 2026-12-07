@@ -303,6 +303,64 @@ def test_only_confirmed_pr_specific_code_blocks(
     assert lookups == ([] if scenario in {"plain_reference", "unrelated_observation"} else [(repo, dependency)])
 
 
+@pytest.mark.parametrize("scenario", ["missing", "present", "foreign_reference_only"])
+def test_docling_5802_reports_other_project_source(monkeypatch, scenario):
+    repo = "docling-project/docling"
+    path = "genon/preprocessor/worker/runner.py"
+    body = "data-ingestion-pipeline 의 `/workflows`(genonai/data-ingestion-pipeline482)가 사용.\n"
+    if scenario != "foreign_reference_only":
+        body += f"전처리기 worker 는 activity 폴더를 전부 등록(`{path}` `registry.build(entries)`)"
+    issue = {"repo": repo, "number": 5802, "body_excerpt": body, "context_complete": True}
+    engine = SimpleNamespace(repos_cfg={"repositories": {repo: {}}})
+    calls = []
+
+    def content(endpoint, *, optional):
+        calls.append(endpoint)
+        assert optional
+        return {"type": "file"} if scenario == "present" else None
+
+    monkeypatch.setattr(evidence, "_get", content)
+    assert data.coarse_issue_blockers(engine, issue, lane="open") == (
+        [f"报告涉及其他项目，当前仓库默认分支缺少所述源码 · {path}"] if scenario == "missing" else [])
+    assert calls == ([] if scenario == "foreign_reference_only" else [f"repos/{repo}/contents/{path}"])
+
+
+@pytest.mark.parametrize("scenario", ["branch_only", "merged", "on_default", "no_symbol", "ordinary_link"])
+def test_gptme_5715_resolves_symbol_against_followup_pr(monkeypatch, scenario):
+    repo = "gptme/gptme"
+    head = "36534c7c4045791aba39fc1e447d40197b1dcc50"
+    path = "gptme/server/session_catalog.py"
+    body = (f"## Problem\n\nFollow-up from gptme/gptme#5708, reviewed head `{head[:12]}`.\n\n"
+            "`ExternalScanCache.get()` serializes first requests for the same provider/days window.")
+    if scenario == "ordinary_link":
+        body = body.replace("Follow-up from", "For discussion see")
+    issue = {"repo": repo, "number": 5715, "body_excerpt": body, "context_complete": True}
+    engine = SimpleNamespace(repos_cfg={"repositories": {repo: {}}})
+    monkeypatch.setattr(evidence, "_CACHE", {})
+    lookups = []
+
+    def lookup(target, number):
+        lookups.append((target, number))
+        return {"kind": "pull_request", "state": "closed" if scenario == "merged" else "open",
+                "merged": scenario == "merged", "head_sha": head}
+
+    def read(endpoint, *, optional=False):
+        if endpoint == f"repos/{repo}/pulls/5708/files?per_page=100":
+            name = "DifferentCache" if scenario == "no_symbol" else "ExternalScanCache"
+            return [{"filename": path, "status": "added", "patch": f"+class {name}:\n+    def get(self):"}]
+        assert optional
+        if endpoint == f"repos/{repo}/contents/{path}":
+            return {"type": "file"} if scenario == "on_default" else None
+        assert endpoint == f"repos/{repo}/contents/{path}?ref={head}"
+        return {"type": "file"}
+
+    monkeypatch.setattr(evidence, "_reference_state", lookup)
+    monkeypatch.setattr(evidence, "_get", read)
+    assert data.coarse_issue_blockers(engine, issue, lane="open") == (
+        [f"默认分支不含受影响代码 · 前置 PR #5708 尚未合并 · {path}"] if scenario == "branch_only" else [])
+    assert lookups == ([] if scenario == "ordinary_link" else [(repo, 5708)])
+
+
 @pytest.mark.parametrize("found", [False, True])
 def test_openviking_feature_component_checked_on_default_branch(monkeypatch, found):
     repo = "volcengine/OpenViking"
