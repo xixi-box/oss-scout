@@ -220,7 +220,7 @@ def _same_json(left, right):
 
 
 @contextmanager
-def queue_transaction(root: Path, *, path: Path | None = None, backup: bool = True):
+def queue_transaction(root: Path, *, path: Path | None = None, backup: bool = True, timeout: float = 60):
     """Serialize queue read/modify/write across threads and processes.
 
     A separate SQLite lock avoids nesting the quota database's transactions.
@@ -231,17 +231,17 @@ def queue_transaction(root: Path, *, path: Path | None = None, backup: bool = Tr
     legacy_path = root / LEGACY_CANDIDATES
     default_store = path is None or path == legacy_path
     if default_store and sqlite_path.is_file():
-        with sqlite_candidate_transaction(root) as queue:
+        with sqlite_candidate_transaction(root, timeout=timeout) as queue:
             yield queue
         return
     (root / "state").mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(root / "state/queue_lock.sqlite3"), timeout=60,
+    conn = sqlite3.connect(str(root / "state/queue_lock.sqlite3"), timeout=timeout,
                            isolation_level=None)
     try:
         with _write_transaction(conn, root / "state/queue_lock.sqlite3", "queue read/modify/write"):
             if default_store and sqlite_path.is_file():
                 # A migration may have committed while this writer waited.
-                with sqlite_candidate_transaction(root) as queue:
+                with sqlite_candidate_transaction(root, timeout=timeout) as queue:
                     yield queue
                 return
             path = path or legacy_path

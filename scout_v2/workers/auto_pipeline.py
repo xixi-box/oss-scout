@@ -23,6 +23,7 @@ import datetime as dt
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import shutil
 import tempfile
@@ -543,17 +544,25 @@ def _collect(root: Path, backend: str, remote_id: str, extra: dict, timeout_s: i
     """轮询并收集后端结果。"""
     be = extra["backend_obj"]
     t0 = time.time()
+    key = extra.get("candidate_id")
+    recorded_start = False
     while True:
         st = be.poll(remote_id)
         state = st.get("state")
-        if extra.get("candidate_id") and st.get("started_at"):
-            with queue_transaction(root) as queue:
-                candidate = queue.get(extra["candidate_id"])
-                if candidate and candidate.get("status") == "staged":
-                    candidate.update(status="running", started_at=st["started_at"],
-                                     updated_at=business_now().isoformat(timespec="seconds"))
         if state != "running":
             break
+        if key and not recorded_start and st.get("started_at"):
+            try:
+                with queue_transaction(root, timeout=2) as queue:
+                    candidate = queue.get(key)
+                    if candidate and candidate.get("status") == "staged":
+                        candidate.update(status="running", started_at=st["started_at"],
+                                         updated_at=business_now().isoformat(timespec="seconds"))
+                recorded_start = True
+            except sqlite3.OperationalError as exc:
+                if not any(word in str(exc).lower() for word in ("locked", "busy")):
+                    raise
+                log(root, "repair_start_status_deferred", key, f"run={remote_id}; queue busy; continuing to poll")
         if time.time() - t0 > timeout_s:
             try:
                 be.cancel(remote_id)
@@ -667,7 +676,6 @@ def _abort_release_impl(msg: str, *, candidate_id: str, ledger, eng,
 def candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen: bool = False,
                        immediate: bool = False) -> dict:
     """Reserve budget before preparation; serialize only the same candidate."""
-    import sqlite3
     import uuid
     root = _data_root(root)
     (root / "state").mkdir(parents=True, exist_ok=True)
@@ -724,7 +732,11 @@ def candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen:
                 try:
                     return _candidate_pipeline(root, work, max_files=max_files, rescreen=rescreen, immediate=immediate)
                 except Exception as exc:
-                    _emergency_release(root, key)
+                    # The pending reservation already protects a submitted
+                    # writer. Let the recovery loop reconcile after this lock
+                    # is released, even if the queue DB is currently busy.
+                    if ledger.pending_publication(job_id) is None:
+                        _emergency_release(root, key)
                     log(root, "crash", key, str(exc)[:200])
                     raise
             finally:
@@ -1130,10 +1142,8 @@ def _candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen
     evidence["url"] = f"https://github.com/{repo}/issues/{number}"
     context_path = root / "artifacts" / "issue-context" / f"{job.job_id}.json"
     try:
-        from ..state_store import atomic_json_write
-        context_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_json_write(context_path, evidence)
-        job.context = f"oss-scout-snapshot:{job.job_id}"
+        from .issue_context import prepare_issue_context
+        prepare_issue_context(job, evidence, context_path)
     except OSError as e:
         return _abort_release(f"issue snapshot unavailable: {str(e)[:150]}", give_back=True)
     if not ledger.reserve_publication(eng.tz_name, eng.max_claims_per_day,

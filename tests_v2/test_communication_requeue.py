@@ -27,7 +27,9 @@ def writer(tmp_path):
 
 
 @pytest.mark.parametrize("recovery",[False,True])
-@pytest.mark.parametrize("failure",[FAILURE,"codex repair run failed: Codex start/result error: TimeoutError","codex repair run failed: Codex login broker returned 503"])
+@pytest.mark.parametrize("failure", [FAILURE, "codex repair run failed: Codex start/result error: TimeoutError",
+                                    "codex repair run failed: Codex login broker returned 503",
+                                    "controller communication unavailable: issue snapshot download TimeoutError"])
 def test_completed_unpublished_communication_failure_is_staged_with_retry_authorization(tmp_path,monkeypatch,recovery,failure):
     key,ledger=writer(tmp_path)
     result={"job_id":"job-one","outcome":"failed","unverified_items":[failure]}
@@ -286,3 +288,33 @@ def test_controller_restart_preserves_confirmed_retry_but_protects_unknown_claim
     assert result['traefik/traefik#2']['status']=='staged'
     assert result['traefik/traefik#3']['status']=='reconciling'
     assert result['traefik/traefik#4']['status']=='running'
+
+
+def test_busy_running_status_does_not_discard_completed_worker_result(tmp_path, monkeypatch):
+    import sqlite3
+
+    states = iter([{"state": "running", "started_at": "2026-12-07T12:40:48Z"},
+                   {"state": "succeeded", "started_at": "2026-12-07T12:40:48Z"}])
+    result = {"job_id": "job-one", "outcome": "failed",
+              "unverified_items": ["controller communication unavailable: issue snapshot download TimeoutError"]}
+    writes = []
+
+    def locked_queue(_root, *, timeout):
+        writes.append(timeout)
+        raise sqlite3.OperationalError("database is locked")
+
+    class Backend:
+        def poll(self, run_id):
+            assert run_id == "2185"
+            return next(states)
+
+        def collect(self, run_id):
+            assert run_id == "2185"
+            return result
+
+    monkeypatch.setattr(pipeline, "queue_transaction", locked_queue)
+    monkeypatch.setattr(pipeline.time, "sleep", lambda _: None)
+    collected = pipeline._collect(tmp_path, "github_actions", "2185",
+                                  {"candidate_id": "ollama/ollama#20247", "backend_obj": Backend()})
+    assert collected["result"] == result
+    assert writes == [2]

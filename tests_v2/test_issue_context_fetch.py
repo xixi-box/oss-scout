@@ -4,7 +4,8 @@ import urllib.error
 
 import pytest
 
-from scout_v2.workers.issue_context import load_issue_context
+from scout_v2.schemas import Job
+from scout_v2.workers.issue_context import load_issue_context, prepare_issue_context
 
 
 @pytest.fixture
@@ -35,6 +36,36 @@ def test_snapshot_retries_timeout_then_preserves_complete_evidence(context_job):
     assert delays == [1, 2]
     assert "完整讨论" in json.loads(path.read_text(encoding="utf-8"))["context"]
     assert not (out / "result.json").exists()
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_screened_snapshot_uses_inline_job_when_full_payload_fits(tmp_path, monkeypatch, large):
+    snapshot = {"body_excerpt": "完整复现", "issue_comments": [{"body": "完整讨论" * (5000 if large else 1)}],
+                "issue_item_scope": {"covered": [1], "remaining": [2]}}
+    job = Job()
+    disk = tmp_path / "controller" / "snapshot.json"
+    prepare_issue_context(job, snapshot, disk)
+    assert disk.exists() is large
+    if large:
+        assert json.loads(disk.read_text(encoding="utf-8")) == snapshot
+        monkeypatch.setenv("DASHBOARD_URL", "https://controller.example")
+        monkeypatch.setenv("INGEST_TOKEN", "token")
+    else:
+        monkeypatch.delenv("DASHBOARD_URL", raising=False)
+        monkeypatch.delenv("INGEST_TOKEN", raising=False)
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps(job.to_dict()), encoding="utf-8")
+    requests = []
+
+    def opener(request, timeout):
+        requests.append(request)
+        return io.BytesIO(json.dumps(snapshot).encode())
+
+    assert load_issue_context(path, tmp_path / "out", opener=opener)
+    assert len(requests) == int(large)
+    context = json.loads(path.read_text(encoding="utf-8"))["context"]
+    assert "items 2" in context
+    assert json.loads(context.split("\n", 2)[2]) == snapshot
 
 
 @pytest.mark.parametrize("status,expected_attempts,retryable", [(503, 4, True), (429, 4, True), (403, 1, False)])

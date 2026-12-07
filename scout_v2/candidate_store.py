@@ -144,12 +144,12 @@ def candidate_items(queue, statuses):
 
 
 @contextmanager
-def sqlite_candidate_transaction(root: Path):
+def sqlite_candidate_transaction(root: Path, *, timeout: float = 60):
     from .state_store import _write_transaction
     from .table_sync import notify_path
 
     path = root / CANDIDATE_DB
-    with closing(sqlite3.connect(path, timeout=60, isolation_level=None)) as conn:
+    with closing(sqlite3.connect(path, timeout=timeout, isolation_level=None)) as conn:
         with _write_transaction(conn, path, "candidate rows update"):
             queue = _CandidateRows(conn)
             yield queue
