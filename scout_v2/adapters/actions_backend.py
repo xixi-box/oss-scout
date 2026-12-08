@@ -47,14 +47,23 @@ def _parse_ts(iso: str | None) -> float | None:
 
 
 def _default_gh(args: list[str], retries: int = 4) -> tuple[int, str]:
+    is_dispatch = args[:2] == ["-X", "POST"] and args[2].endswith("/dispatches")
+    if is_dispatch:
+        # A transport error can occur after GitHub accepted the dispatch.
+        retries = 0
     last = ""
     for attempt in range(retries + 1):
-        p = subprocess.run(["gh", "api"] + args, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+        try:
+            p = subprocess.run(["gh", "api"] + args, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace",
+                               timeout=45 if is_dispatch else None)
+        except subprocess.TimeoutExpired:
+            return 1, "dispatch request timed out; delivery unconfirmed"
         if p.returncode == 0:
             return 0, p.stdout
         last = p.stderr
-        time.sleep(min(30, (attempt + 1) * 5))
+        if attempt < retries:
+            time.sleep(min(30, (attempt + 1) * 5))
     return 1, last
 
 
@@ -118,10 +127,17 @@ class ActionsBackend:
                                f"repos/{self.repo}/actions/workflows/{self.workflow}/dispatches",
                                "-f", f"ref={self.ref}",
                                "-f", f"inputs[oss_job_b64]={payload}",
-                               "-f", f"inputs[job_id]={job['job_id']}"])
+                               "-f", f"inputs[job_id]={job['job_id']}",
+                               "-H", "X-GitHub-Api-Version: 2026-03-10"])
             if rc != 0:
                 raise RuntimeError(f"workflow_dispatch failed: {out[:200]}")
-            run_id = self._find_run(job["job_id"], not_before=dispatch_at - 5)
+            try:
+                response = json.loads(out)
+            except json.JSONDecodeError:
+                response = None
+            run_id = response.get("workflow_run_id") if isinstance(response, dict) else None
+            if type(run_id) is not int or run_id <= 0:
+                run_id = self._find_run(job["job_id"], not_before=dispatch_at - 5)
         if run_id is None:
             raise RuntimeError("dispatch accepted but run not found in time")
         return str(run_id)
@@ -140,7 +156,7 @@ class ActionsBackend:
                 "conclusion": conclusion}
 
     def cancel(self, remote_job_id: str) -> None:
-        self.gh(["-X", "DELETE", f"repos/{self.repo}/actions/runs/{remote_job_id}"])
+        self.gh(["-X", "POST", f"repos/{self.repo}/actions/runs/{remote_job_id}/cancel"])
 
     def collect(self, remote_job_id: str) -> dict:
         """收集结果。artifact 优先，任何失败都回退到 stdout 信封。

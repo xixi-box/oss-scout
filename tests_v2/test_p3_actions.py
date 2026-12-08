@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -53,6 +54,33 @@ class TestEligibility:
 
 
 class TestSubmit:
+    def test_repair_uses_run_id_from_dispatch_response(self):
+        gh = FakeGH([(0, json.dumps({"workflow_run_id": 47900280550}))])
+        b = ab.ActionsBackend(enabled=True, workflow_exists=True,
+                              workflow="oss-scout-repair.yml", gh_runner=gh)
+
+        assert b.submit(job().to_dict()) == "47900280550"
+        assert len(gh.calls) == 1
+        assert gh.calls[0][-2:] == ["-H", "X-GitHub-Api-Version: 2026-03-10"]
+
+    @pytest.mark.parametrize("timed_out", [False, True])
+    def test_dispatch_transport_failure_is_not_retried(self, monkeypatch, timed_out):
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args)
+            assert kwargs["timeout"] == 45
+            if timed_out:
+                raise subprocess.TimeoutExpired(args, 45)
+            return subprocess.CompletedProcess(args, 1, "", "connection reset")
+
+        monkeypatch.setattr(ab.subprocess, "run", run)
+        args = ["-X", "POST", "repos/me/t/actions/workflows/repair.yml/dispatches"]
+        assert ab._default_gh(args) == (
+            1, "dispatch request timed out; delivery unconfirmed" if timed_out else "connection reset"
+        )
+        assert len(calls) == 1
+
     def test_dispatch_and_find_run(self):
         gh = FakeGH([(0, ""), (0, json.dumps({"workflow_runs": [{"id": 12345, "event": "workflow_dispatch"}]}))])
         b = ab.ActionsBackend(enabled=True, repo="me/t", workflow_exists=True, gh_runner=gh)
@@ -134,8 +162,7 @@ class TestPollCollect:
         gh = FakeGH([(0, "")])
         b = ab.ActionsBackend(enabled=True, repo="me/t", gh_runner=gh)
         b.cancel("42")
-        assert gh.calls[0][0] == "-X" and gh.calls[0][1] == "DELETE" \
-            and "runs/42" in gh.calls[0][2]
+        assert gh.calls == [["-X", "POST", f"repos/{b.repo}/actions/runs/42/cancel"]]
 
 
 class TestRunnerRepoContract:
