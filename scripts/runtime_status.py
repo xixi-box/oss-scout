@@ -28,7 +28,7 @@ def verify_feishu_repos(root: Path) -> dict:
     records = list(fb.record_pages(fb._binding_app_token(root), table_id))
     labels = [fb._key_label((row.get("fields") or {}).get("键")).lower() for row in records]
     actual = set(labels)
-    if len(expected) != 67 or len(labels) != 67 or actual != set(expected):
+    if len(expected) != 68 or len(labels) != 68 or actual != set(expected):
         raise SystemExit(f"Feishu repo mismatch: {len(labels)} rows, "
                          f"missing={sorted(set(expected) - actual)}, extra={sorted(actual - set(expected))}")
     for record, label in zip(records, labels):
@@ -179,8 +179,10 @@ def main() -> int:
                 payload = json.loads(response.read())
             result["worker_" + key] = len(payload) if key == "watermarks" else payload
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    assert (result["repositories"], result["formal_repositories"], result["honor_repositories"]) == (67, 50, 17), "repository count changed"
-    assert result["daily_cap"] > 0, "invalid daily cap"
+    assert (result["repositories"], result["formal_repositories"], result["honor_repositories"]) == (68, 50, 18), "repository count changed"
+    assert result["daily_cap"] > 0 or (
+        result["daily_cap"] == 0 and result["dispatch_capacity"]["remaining"] is None
+    ), "invalid daily cap"
     if args.screening:
         assert result["automatic_repositories"] == 56, "active repository count changed"
         assert result["screening_probe"]["usable"] is not None, "OpenJev screening probe failed"

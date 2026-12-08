@@ -64,7 +64,7 @@ repositories:
   traefik/traefik: {requires_invite: false}
   awslabs/mcp: {requires_invite: false}
   pypa/virtualenv: {requires_invite: false}
-  tox-dev/tox: {requires_invite: false}
+  helmfile/helmfile: {requires_invite: false}
   prettier/prettier: {requires_invite: false}
   pypa/pipx: {requires_invite: false}
   github/spec-kit: {requires_invite: false}

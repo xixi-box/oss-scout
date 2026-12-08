@@ -65,8 +65,8 @@ rules:
     note: ''
   pypa/pipx:
     note: ''
-  tox-dev/tox:
-    note: ''
+  helmfile/helmfile:
+    note: Follow AGENTS.md, include a DCO Signed-off-by, link the existing issue, and run focused Go tests.
   caddyserver/caddy:
     note: ''
   moby/buildkit:

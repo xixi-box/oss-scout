@@ -1,4 +1,4 @@
-# 50 正式＋15 荣誉；issue_scan=true 与 Worker REPOS 一致，完整名单与 TRACKED_REPOS 一致。
+# 50 正式＋18 荣誉；issue_scan=true 与 Worker REPOS 一致，完整名单与 TRACKED_REPOS 一致。
 
 defaults:
   unknown_repo_action: hold_for_review
@@ -351,15 +351,23 @@ repositories:
     note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
-  tox-dev/tox:
+  helmfile/helmfile:
     lane: open
     pool: formal
     issue_scan: true
-    purpose: Python 多环境测试与任务自动化
+    purpose: Go 编写的 Kubernetes Helm 发布声明式管理工具
     merged_by_us: 0
-    note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
+    note: 贡献指南要求 DCO 签名；修复关联现有 issue 并运行相关 Go 测试。
     pr_rules:
-    - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
+    - 遵循贡献指南和仓库内 AGENTS.md，使用 DCO Signed-off-by，关联现有 issue，运行相关 Go 测试。
+  tox-dev/tox:
+    lane: observe
+    pool: honor
+    issue_scan: false
+    purpose: Python 多环境测试与任务自动化
+    merged_by_us: 3
+    note: GitHub 拒绝本账号创建 PR，现仅跟踪存量 PR。
+    review_reason: tox 暂停新增扫描与修复，保留存量 PR 跟踪
   prettier/prettier:
     lane: open
     pool: formal
