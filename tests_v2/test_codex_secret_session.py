@@ -120,7 +120,16 @@ def test_all_credential_workflows_share_session_and_always_persist():
         workflow = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"))
         config = workflow["jobs"][job]
         assert config["environment"] == "codex-auth"
-        assert config["concurrency"] == {"group": "codex-account-session", "cancel-in-progress": False}
+        concurrency = config["concurrency"]
+        assert concurrency["cancel-in-progress"] is False
+        if job == "repair":
+            assert "inputs.repair_agent == 'opencode'" in concurrency["group"]
+            assert concurrency["group"].endswith("|| 'codex-account-session' }}")
+            assert concurrency["queue"] == "max"
+            decode = next(step for step in config["steps"] if step.get("id") == "job")
+            assert 'os.environ["DISPATCH_AGENT"] not in ("legacy", agent)' in decode["run"]
+        else:
+            assert concurrency["group"] == "codex-account-session"
         steps = config["steps"]
         persist = next(s for s in steps if "persist" in s.get("run", "") and "codex_secret_session.py" in s["run"])
         assert persist["if"] == "always() && steps.codex_auth.outputs.ready == 'true'"

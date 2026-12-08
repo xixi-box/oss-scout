@@ -17,6 +17,8 @@ OPENAI_DEFAULTS = {"opencode_openai_base": OPENAI_BASE, "opencode_openai_model":
                    "opencode_openai_variant": "medium", "opencode_openai_key": ""}
 OPENAI_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 OPENAI_SECRET = "OPENCODE_OPENAI_API_KEY"
+DISPATCH_MODES = {"serial": "串行 · 每日额度", "parallel": "并行 · 不限每日额度"}
+DEFAULT_MAX_PARALLEL = 5
 MODEL_PATTERNS = {"repair_model": r"opencode-go/[\w.-]+", "reply_model": r"(?:opencode-go/)?[\w.-]+",
                   "codiv_model": r"[\w./-]+", "codex_model": r"[\w.-]*"}
 
@@ -26,7 +28,9 @@ def model_setting_error(key: str, value: str) -> str:
         return "输入超过 512 字符。"
     if key == "repair_agent":
         return "" if value in ("opencode", "codex") else "请选择 OpenCode 或 Codex。"
-    if key in {"candidate_pool_size", "daily_pr_quota"}:
+    if key == "dispatch_mode":
+        return "" if value in DISPATCH_MODES else "请选择串行或并行。"
+    if key in {"candidate_pool_size", "daily_pr_quota", "max_parallel_tasks"}:
         return "" if re.fullmatch(r"[1-9][0-9]*", value) else "请填写大于 0 的整数。"
     if key == "codex_variant":
         return "" if value in ("", "low", "medium", "high", "xhigh") else "请选择默认、low、medium、high 或 xhigh。"
@@ -64,6 +68,8 @@ def effective_models(root: Path) -> dict:
     values = read_models(root)
     return {
         "repair_agent": values.get("repair_agent") or "opencode",
+        "dispatch_mode": dispatch_mode(root),
+        "max_parallel_tasks": str(runtime_limit(root, "max_parallel_tasks", DEFAULT_MAX_PARALLEL)),
         "candidate_pool_size": str(runtime_limit(root, "candidate_pool_size", 10)),
         "daily_pr_quota": str(daily_pr_quota(root)),
         "codex_model": values.get("codex_model") or "",
@@ -163,6 +169,19 @@ def read_models(root: Path) -> dict:
 def runtime_limit(root: Path, key: str, default: int) -> int:
     value = str(read_models(root).get(key, ""))
     return default if model_setting_error(key, value) else int(value)
+
+
+def dispatch_mode(root: Path) -> str:
+    mode = read_models(root).get("dispatch_mode")
+    return mode if isinstance(mode, str) and mode in DISPATCH_MODES else "serial"
+
+
+def repair_concurrency(root: Path) -> int:
+    values = read_models(root)
+    if values.get("dispatch_mode") != "parallel" or values.get("repair_agent", "opencode") != "opencode":
+        return 1  # A single Codex session owns the shared credential.
+    limit = str(values.get("max_parallel_tasks", ""))
+    return DEFAULT_MAX_PARALLEL if model_setting_error("max_parallel_tasks", limit) else int(limit)
 
 
 def daily_pr_quota(root: Path) -> int:

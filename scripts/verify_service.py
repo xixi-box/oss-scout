@@ -57,7 +57,7 @@ def main():
                     for key, columns in fm.PROVIDERS.items() if "模型名" in columns)
                     and records["OpenCode"]["fields"].get("Base URL")
                     and all(records["运行设置"]["fields"].get(column)
-                            for column in ("候选池大小", "每日 PR 额度"))):
+                            for column in ("候选池大小", "每日 PR 额度", "运行模式", "最大并行任务数"))):
                 break
         time.sleep(5)
     else:
@@ -93,7 +93,8 @@ def main():
     base = fm._field_value(records["OpenCode"]["fields"].get("Base URL"), "opencode_base")
     assert base == models["opencode_base"], "OpenCode Base URL has not synchronized"
     running = records["运行设置"]["fields"]
-    for column, key in (("候选池大小", "candidate_pool_size"), ("每日 PR 额度", "daily_pr_quota")):
+    for column, key in (("候选池大小", "candidate_pool_size"), ("每日 PR 额度", "daily_pr_quota"),
+                        ("运行模式", "dispatch_mode"), ("最大并行任务数", "max_parallel_tasks")):
         assert fm._field_value(running.get(column), key) == models[key], f"{key} has not synchronized"
     keys_present = {}
     for provider, key in (("OpenCode", "opencode_key"), ("Codiv", "codiv_key")):

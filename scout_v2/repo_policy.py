@@ -55,8 +55,10 @@ class PolicyEngine:
 
     @property
     def max_claims_per_day(self) -> int:
-        from .console_models import runtime_limit
+        from .console_models import dispatch_mode, runtime_limit
 
+        if dispatch_mode(self.root) == "parallel":
+            return 0  # Uncapped admission still records every published PR.
         return runtime_limit(self.root, "daily_pr_quota", self._default_daily_quota)
 
     @classmethod

@@ -619,13 +619,20 @@ class ClaimLedger:
             "state TEXT NOT NULL, closed_day TEXT)")
 
     def dispatch_capacity(self, tz_name: str, cap: int) -> dict:
-        """One repair at a time; pending remote writers keep the sole seat."""
+        """Count preparation and unresolved remote runs against the execution limit."""
+        from .console_models import dispatch_mode, repair_concurrency
+
         self._publication_table()
         day = business_now(tz_name).date().isoformat()
         used = self.quota_used(day)
+        root = self.db_path.parent.parent
+        active = self._conn.execute("SELECT COUNT(*) FROM publications WHERE day IS NULL").fetchone()[0]
+        if cap == 0 and dispatch_mode(root) == "parallel":
+            limit = repair_concurrency(root)
+            return {"used": used, "remaining": None, "limit": limit, "active": active,
+                    "available": max(0, limit - active)}
         remaining = max(0, cap - used)
         limit = 1 if remaining else 0
-        active = self._conn.execute("SELECT COUNT(*) FROM publications WHERE day IS NULL").fetchone()[0]
         return {"used": used, "remaining": remaining, "limit": limit, "active": active,
                 "available": max(0, min(limit - active, remaining - active))}
 
@@ -634,12 +641,22 @@ class ClaimLedger:
         return [r[0] for r in self._conn.execute(
             "SELECT candidate_id FROM publications WHERE day IS NULL AND candidate_id IS NOT NULL")]
 
+    def _repo_dispatch_available(self, repo: str) -> bool:
+        from .workers.publication_guard import has_open_pr_cap
+
+        # A capped repository needs exclusive admission so concurrent workers
+        # cannot both observe the same remaining upstream PR slot.
+        return not has_open_pr_cap(repo) or not self._conn.execute(
+            "SELECT 1 FROM publications WHERE lower(repo)=? AND day IS NULL LIMIT 1",
+            (repo.lower(),)).fetchone()
+
     def reserve_dispatch(self, tz_name: str, cap: int, job_id: str, repo: str,
                          candidate_id: str) -> bool:
         self._publication_table()
         self._conn.execute("BEGIN IMMEDIATE")
         try:
-            allowed = self.dispatch_capacity(tz_name, cap)["available"] > 0
+            allowed = (self.dispatch_capacity(tz_name, cap)["available"] > 0
+                       and self._repo_dispatch_available(repo))
             if allowed:
                 try:
                     self._conn.execute(
@@ -725,7 +742,8 @@ class ClaimLedger:
                     self._conn.execute("UPDATE publications SET head=?,runner_repo=?,phase='dispatching' WHERE job_id=?",
                                        (head, runner_repo, job_id))
             else:
-                allowed = self.dispatch_capacity(tz_name, cap)["available"] > 0
+                allowed = (self.dispatch_capacity(tz_name, cap)["available"] > 0
+                           and self._repo_dispatch_available(repo))
                 if allowed:
                     import re
                     match = re.search(r":fix/issue-(\d+)-", head)

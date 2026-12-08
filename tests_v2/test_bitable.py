@@ -610,6 +610,17 @@ def test_feishu_model_settings_migrates_and_applies_two_provider_rows(tmp_path, 
     assert fm.sync_model_settings(tmp_path, lock).endswith("?table=tblExample")
     assert set(records) == {"运行设置", "OpenCode", "Codex", "Codiv"}
     assert binding["model_table_layout"] == fm.MODEL_TABLE_LAYOUT
+    settings = records["运行设置"]["fields"]
+    assert settings["运行模式"] == "串行 · 每日额度"
+    assert settings["最大并行任务数"] == 5
+    settings.update({"运行模式": "并行 · 不限每日额度", "最大并行任务数": 8})
+    fm.sync_model_settings(tmp_path, lock)
+    assert read_models(tmp_path)["dispatch_mode"] == "parallel"
+    assert read_models(tmp_path)["max_parallel_tasks"] == "8"
+    settings["最大并行任务数"] = 2.5
+    fm.sync_model_settings(tmp_path, lock)
+    assert "正整数" in settings["应用状态"] or "整数" in settings["应用状态"]
+    assert read_models(tmp_path)["max_parallel_tasks"] == "8"
     assert any(method == "DELETE" and url.endswith("/old-comment-switch") for method, url in requests)
     assert any(method == "DELETE" and url.endswith("/old-reply-model") for method, url in requests)
     opencode, codiv = (records[label]["fields"] for label in ("OpenCode", "Codiv"))

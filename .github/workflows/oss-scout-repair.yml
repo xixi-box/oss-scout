@@ -24,6 +24,11 @@ on:
         description: "job id (used in the artifact name)"
         required: true
         type: string
+      repair_agent:
+        description: "Concurrency hint, checked against the decoded job"
+        required: false
+        default: "legacy"
+        type: string
 
 permissions:
   contents: read
@@ -33,7 +38,8 @@ jobs:
   repair:
     environment: codex-auth
     concurrency:
-      group: codex-account-session
+      group: ${{ inputs.repair_agent == 'opencode' && format('opencode-repair-{0}', github.run_id) || 'codex-account-session' }}
+      queue: max
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Agent 总预算 40 分钟；工作流额外预留安装工具、发布、凭据回存与上传时间。
@@ -44,6 +50,7 @@ jobs:
         shell: bash
         env:
           OSS_JOB_B64: ${{ inputs.oss_job_b64 }}
+          DISPATCH_AGENT: ${{ inputs.repair_agent }}
         run: |
           set -euo pipefail
           printf '%s' "$OSS_JOB_B64" | base64 -d > "$RUNNER_TEMP/job.json"
@@ -54,6 +61,8 @@ jobs:
           agent = j.get("repair_agent", "opencode")
           if agent not in ("opencode", "codex"):
               raise SystemExit("unknown repair agent")
+          if os.environ["DISPATCH_AGENT"] not in ("legacy", agent):
+              raise SystemExit("dispatch agent does not match the job payload")
           official_openai = agent == "opencode" and j.get("model", "").startswith("openai/")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"repair_agent={agent}\n")

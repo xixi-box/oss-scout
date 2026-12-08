@@ -680,7 +680,10 @@ def candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen:
     root = _data_root(root)
     (root / "state").mkdir(parents=True, exist_ok=True)
     key = str(entry.get("id") or "")
-    admission = sqlite3.connect(root / "state/dispatcher.sqlite3", timeout=0, isolation_level=None)
+    from ..console_models import repair_concurrency
+
+    admission = sqlite3.connect(root / "state/dispatcher.sqlite3",
+                                timeout=2 if repair_concurrency(root) > 1 else 0, isolation_level=None)
     try:
         try:
             admission.execute("BEGIN IMMEDIATE")
@@ -871,7 +874,8 @@ def _candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen
         refill_day = day if budget.has_publication_release(day) else ""
         if latest is not None and not _eligible(entry, refill_day=refill_day):
             return {**summary, "abort": "candidate not currently eligible"}
-        if budget.quota_used(day) >= eng.max_claims_per_day:
+        cap = eng.max_claims_per_day
+        if cap > 0 and budget.quota_used(day) >= cap:
             _stage_candidates(root, [key], tz_name=eng.tz_name, cap=eng.max_claims_per_day)
             return {**summary, "abort": "daily PR limit reached"}
     finally:

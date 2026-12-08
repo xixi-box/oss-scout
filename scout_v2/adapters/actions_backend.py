@@ -123,11 +123,15 @@ class ActionsBackend:
         # Generic legacy workflows still need the old time-window fallback lock.
         with (nullcontext() if self.workflow == "oss-scout-repair.yml" else _SUBMIT_LOCK):
             dispatch_at = time.time()
+            concurrency_input = []
+            if self.workflow == "oss-scout-repair.yml" and job.get("repair_agent") == "opencode":
+                concurrency_input = ["-f", "inputs[repair_agent]=opencode"]
             rc, out = self.gh(["-X", "POST",
                                f"repos/{self.repo}/actions/workflows/{self.workflow}/dispatches",
                                "-f", f"ref={self.ref}",
                                "-f", f"inputs[oss_job_b64]={payload}",
                                "-f", f"inputs[job_id]={job['job_id']}",
+                               *concurrency_input,
                                "-H", "X-GitHub-Api-Version: 2026-03-10"])
             if rc != 0:
                 raise RuntimeError(f"workflow_dispatch failed: {out[:200]}")

@@ -5,17 +5,18 @@ from pathlib import Path
 
 from . import feishu_app, feishu_bitable as fb
 from .console_models import effective_models, model_setting_error, read_models, rotate_opencode_key, write_models
-from .console_models import OPENAI_DEFAULTS, openai_profile_error
+from .console_models import DISPATCH_MODES, OPENAI_DEFAULTS, openai_profile_error
 from .openai_validation import STATE as OPENAI_VALIDATION_STATE, advance_openai_validation
 
 TABLE = "配置"
-MODEL_TABLE_LAYOUT = 8
+MODEL_TABLE_LAYOUT = 9
 _OPENCODE_PROVIDER_COLUMN = "OpenCode 服务商"
 _OPENCODE_PROVIDER_LABELS = {"go": "OpenCode Go", "openai": "OpenAI API"}
 _OPENAI_COLUMNS = {"OpenAI Base URL": "opencode_openai_base", "OpenAI 模型名": "opencode_openai_model",
                    "OpenAI API 密钥": "opencode_openai_key", "OpenAI 思考强度": "opencode_openai_variant"}
 PROVIDERS = {
     "运行设置": {"修复工具": "repair_agent",
+                 "运行模式": "dispatch_mode", "最大并行任务数": "max_parallel_tasks",
                  "候选池大小": "candidate_pool_size", "每日 PR 额度": "daily_pr_quota"},
     "OpenCode": {"模型名": "repair_model", "API 密钥": "opencode_key",
                  "Base URL": "opencode_base", "思考强度": "opencode_variant"},
@@ -30,8 +31,10 @@ FIELDS.append({"field_name": _OPENCODE_PROVIDER_COLUMN, "type": 3, "property": {
     "options": [{"name": name, "color": color} for color, name in enumerate(_OPENCODE_PROVIDER_LABELS.values())]}})
 FIELDS.append({"field_name": "修复工具", "type": 3, "property": {
     "options": [{"name": "OpenCode", "color": 0}, {"name": "Codex", "color": 4}]}})
-FIELDS.extend({"field_name": name, "type": 2} for name in ("候选池大小", "每日 PR 额度"))
-_LIMIT_KEYS = {"candidate_pool_size", "daily_pr_quota"}
+FIELDS.append({"field_name": "运行模式", "type": 3, "property": {
+    "options": [{"name": name, "color": color} for color, name in enumerate(DISPATCH_MODES.values())]}})
+FIELDS.extend({"field_name": name, "type": 2} for name in ("候选池大小", "每日 PR 额度", "最大并行任务数"))
+_LIMIT_KEYS = {"candidate_pool_size", "daily_pr_quota", "max_parallel_tasks"}
 _LEGACY = {"repair_model": "OpenCode 修复模型", "reply_model": "OpenCode 回复模型",
            "codiv_base": "Codiv Base URL", "codiv_model": "Codiv 细筛模型"}
 _OLD_COLUMNS = {"当前生效", "修改为", "安全设置", "PR 评论触发", "回复模型"}
@@ -48,6 +51,8 @@ def _field_value(value, key):
     value = value.strip() if isinstance(value, str) else ""
     if key == "repair_agent":
         return value.lower()
+    if key == "dispatch_mode":
+        return next((mode for mode, label in DISPATCH_MODES.items() if label == value), value)
     return "" if key in {"opencode_variant", "opencode_openai_variant", "codex_variant", "codex_model"} and value in {
         "默认", "default"} else value
 
@@ -138,7 +143,7 @@ def sync_model_settings(root: Path, model_lock) -> str:
                     entered = _field_value(remote.get(column), key)
                     if key == "opencode_base" and not entered and key not in last:
                         entered = current
-                    if key in _LIMIT_KEYS and not entered and key not in last:
+                    if key in _LIMIT_KEYS | {"dispatch_mode"} and not entered and key not in last:
                         entered = current
                 else:
                     old = records.get(_LEGACY.get(key), {}).get("fields", {})
@@ -186,6 +191,8 @@ def sync_model_settings(root: Path, model_lock) -> str:
                             values[key] = current
                 if key == "repair_agent":
                     desired[column] = {"opencode": "OpenCode", "codex": "Codex"}[current]
+                elif key == "dispatch_mode":
+                    desired[column] = DISPATCH_MODES[current]
                 elif key in _LIMIT_KEYS:
                     desired[column] = int(current)
                 else:
@@ -224,7 +231,8 @@ def sync_model_settings(root: Path, model_lock) -> str:
         if values != prior:
             write_models(root, values)
         applied = effective_models(root)
-        if layout not in (6, 7, MODEL_TABLE_LAYOUT) or any(effective[key] != applied[key] for key in _LIMIT_KEYS):
+        if layout not in (6, 7, 8, MODEL_TABLE_LAYOUT) or any(
+                effective[key] != applied[key] for key in {"dispatch_mode", "candidate_pool_size", "daily_pr_quota"}):
             _apply_runtime_limits(root, effective, applied)
         for action, batch in (("batch_create", creates), ("batch_update", updates)):
             if batch:
@@ -254,7 +262,8 @@ def _apply_runtime_limits(root: Path, before: dict, after: dict) -> None:
         return
     now = business_now().isoformat()
     with queue_transaction(root) as queue:
-        if int(after["daily_pr_quota"]) > int(before["daily_pr_quota"]):
+        if (int(after["daily_pr_quota"]) > int(before["daily_pr_quota"])
+                or (before.get("dispatch_mode") == "serial" and after.get("dispatch_mode") == "parallel")):
             for _, entry in candidate_items(queue, ("staged",)):
                 if (entry.get("status") == "staged" and entry.get("defer_reason") == "daily_quota"
                         and _discovered_today(entry) and not entry.get("dispatch_started_at")

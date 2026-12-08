@@ -20,6 +20,10 @@ _OPEN_PR_CAPS = {"nousresearch/hermes-agent": 5, "github/spec-kit": 3}
 _LOG = logging.getLogger(__name__)
 
 
+def has_open_pr_cap(repo: str) -> bool:
+    return repo.lower() in _OPEN_PR_CAPS
+
+
 def _valid_repo(value) -> bool:
     return bool(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value)
                 and value.rsplit("/", 1)[1] not in (".", ".."))

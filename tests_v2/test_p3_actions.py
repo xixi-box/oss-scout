@@ -59,8 +59,9 @@ class TestSubmit:
         b = ab.ActionsBackend(enabled=True, workflow_exists=True,
                               workflow="oss-scout-repair.yml", gh_runner=gh)
 
-        assert b.submit(job().to_dict()) == "47900280550"
+        assert b.submit({**job().to_dict(), "repair_agent": "opencode"}) == "47900280550"
         assert len(gh.calls) == 1
+        assert "inputs[repair_agent]=opencode" in gh.calls[0]
         assert gh.calls[0][-2:] == ["-H", "X-GitHub-Api-Version: 2026-03-10"]
 
     @pytest.mark.parametrize("timed_out", [False, True])

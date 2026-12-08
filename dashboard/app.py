@@ -275,13 +275,13 @@ def create_app(root: Path | None = None, gh_runner=None,
         started: list[str] = []
         if os.environ.get("OSSCOUT_DISABLE_AUTO_REPAIR") == "1":
             return started
-        with _inflight_lock:
-            if _inflight:
-                # Serial dispatch is already occupied. Avoid parsing/serializing
-                # the entire historical queue for every newly screened issue.
-                return started
         try:
+            from scout_v2.console_models import repair_concurrency
             from scout_v2.repo_policy import PolicyEngine
+
+            with _inflight_lock:
+                if len(_inflight) >= repair_concurrency(root):
+                    return started
             from scout_v2.state_store import publication_quota_remaining, repair_dispatch_capacity
             from scout_v2.workers.auto_pipeline import expire_staged, open_scheduled_batch, expire_direct_starts
             with _inflight_lock:
