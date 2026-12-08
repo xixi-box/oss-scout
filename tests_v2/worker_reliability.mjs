@@ -114,10 +114,10 @@ test('fifty repositories use five batched GitHub requests', async t => {
   assert.equal(Object.keys(JSON.parse(env.stored.get('watermarks'))).length, 50);
 });
 
-test('57 repositories fit in six GitHub requests within the existing budget', async t => {
+test('60 repositories fit in six GitHub requests within the existing budget', async t => {
   t.after(() => mock.restoreAll());
   const env = setup();
-  env.REPOS = Array.from({ length: 57 }, (_, i) => `a/repo${i}`).join(',');
+  env.REPOS = Array.from({ length: 60 }, (_, i) => `a/repo${i}`).join(',');
   let calls = 0;
   mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.github.com/graphql');
@@ -127,7 +127,7 @@ test('57 repositories fit in six GitHub requests within the existing budget', as
   });
   await worker.pollOnce(env);
   assert.equal(calls, 6);
-  assert.equal(JSON.parse(env.stored.get('diag')).ok_repos, 57);
+  assert.equal(JSON.parse(env.stored.get('diag')).ok_repos, 60);
 });
 
 test('overlapping cron invocations share the same in-flight scan', async t => {

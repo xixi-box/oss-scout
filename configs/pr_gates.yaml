@@ -64,6 +64,10 @@ repositories:
   traefik/traefik: {requires_invite: false}
   awslabs/mcp: {requires_invite: false}
   pypa/virtualenv: {requires_invite: false}
+  neuml/txtai: {requires_invite: false}
+  agentclientprotocol/registry: {requires_invite: false}
+  apache/apisix: {requires_invite: false}
+  nestjs/swagger: {requires_invite: false}
   helmfile/helmfile: {requires_invite: false}
   prettier/prettier: {requires_invite: false}
   pypa/pipx: {requires_invite: false}

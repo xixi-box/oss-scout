@@ -65,6 +65,14 @@ rules:
     note: ''
   pypa/pipx:
     note: ''
+  neuml/txtai:
+    note: 仅处理已有 issue 且已完成必要的开工协调的改动；运行 pre-commit 和相关 Python 回归测试。
+  agentclientprotocol/registry:
+    note: 仅处理注册表代码、工具或校验缺陷；运行相关测试与注册表校验，未经授权不登记第三方 Agent。
+  apache/apisix:
+    note: 聚焦可复现的小修，关联 issue、补测试并披露 AI 辅助；大改须先讨论，安全事项走私下披露。
+  nestjs/swagger:
+    note: 按 PR 模板关联 issue，使用 Conventional Commits，附最小复现、相关回归测试与必要文档。
   helmfile/helmfile:
     note: Follow AGENTS.md, include a DCO Signed-off-by, link the existing issue, and run focused Go tests.
   caddyserver/caddy:

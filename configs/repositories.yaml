@@ -1,4 +1,4 @@
-# 50 正式＋18 荣誉；issue_scan=true 与 Worker REPOS 一致，完整名单与 TRACKED_REPOS 一致。
+# 60 正式＋12 荣誉；issue_scan=true 与 Worker REPOS 一致，完整名单与 TRACKED_REPOS 一致。
 
 defaults:
   unknown_repo_action: hold_for_review
@@ -351,6 +351,42 @@ repositories:
     note: 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
     pr_rules:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
+  neuml/txtai:
+    lane: open
+    pool: formal
+    issue_scan: true
+    purpose: Python 语义检索、RAG 和 LLM 工作流
+    merged_by_us: 0
+    note: 仅处理已有 issue 且已完成必要的开工协调的改动；运行 pre-commit 和相关 Python 回归测试。
+    pr_rules:
+    - 仅处理已有 issue 且已完成必要的开工协调的改动；运行 pre-commit 和相关 Python 回归测试。
+  agentclientprotocol/registry:
+    lane: open
+    pool: formal
+    issue_scan: true
+    purpose: Agent Client Protocol 的 Agent 分发注册表
+    merged_by_us: 0
+    note: 仅处理注册表代码、工具或校验缺陷；运行相关测试与注册表校验，未经授权不登记第三方 Agent。
+    pr_rules:
+    - 仅处理注册表代码、工具或校验缺陷；运行相关测试与注册表校验，未经授权不登记第三方 Agent。
+  apache/apisix:
+    lane: open
+    pool: formal
+    issue_scan: true
+    purpose: Apache API 与 AI 网关
+    merged_by_us: 0
+    note: 聚焦可复现的小修，关联 issue、补测试并披露 AI 辅助；大改须先讨论，安全事项走私下披露。
+    pr_rules:
+    - 聚焦可复现的小修，关联 issue、补测试并披露 AI 辅助；大改须先讨论，安全事项走私下披露。
+  nestjs/swagger:
+    lane: open
+    pool: formal
+    issue_scan: true
+    purpose: NestJS 的 OpenAPI 生成与 Swagger 集成
+    merged_by_us: 0
+    note: 按 PR 模板关联 issue，使用 Conventional Commits，附最小复现、相关回归测试与必要文档。
+    pr_rules:
+    - 按 PR 模板关联 issue，使用 Conventional Commits，附最小复现、相关回归测试与必要文档。
   helmfile/helmfile:
     lane: open
     pool: formal
@@ -520,7 +556,7 @@ repositories:
     review_reason: "AgentGateway 暂停新增扫描与修复，保留存量 PR 跟踪"
   mark3labs/mcp-go:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: Go MCP 客户端和服务端 SDK
     merged_by_us: 0
@@ -529,7 +565,7 @@ repositories:
     - 按贡献指南增加回归测试并运行相关 Go 测试；协议改动注明规范章节，涉及 otel 子模块时单独测试。
   gptme/gptme:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: 终端编程 Agent 与工具框架
     merged_by_us: 0
@@ -546,7 +582,7 @@ repositories:
     review_reason: ClickHouse 暂停新增扫描与修复，保留存量 PR 跟踪
   modelcontextprotocol/rust-sdk:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: MCP 协议官方 Rust SDK
     merged_by_us: 1
@@ -555,7 +591,7 @@ repositories:
     - 已查常见贡献文档与候选工作流，未发现专门AI限制；不代表允许无人监督提交。
   PrefectHQ/fastmcp:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: Python MCP框架（此前已移出主池）
     merged_by_us: 1
@@ -564,7 +600,7 @@ repositories:
     - 外部PR须关联issue且作者已指派，或带prs welcome豁免；不满足会自动关闭。
   qdrant/qdrant:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: 向量数据库与相似度搜索
     merged_by_us: 2
@@ -573,7 +609,7 @@ repositories:
     - 认可AI；PR motivation须外部贡献者自己写，其余描述可生成，作者须理解并负责。
   ruvnet/RuVector:
     lane: open
-    pool: honor
+    pool: formal
     issue_scan: true
     purpose: Rust 向量数据库、Agent 记忆与决策组件
     merged_by_us: 2
