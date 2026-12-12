@@ -201,8 +201,9 @@ def build_repo_rows(root) -> list[dict]:
 
 
 def build_scan_rows(root, running_keys=(), published=None, pr_states=None, *,
-                    strict=False, worklog_cache=None, only_keys=None) -> list[dict]:
-    """「扫描发现」表的行：seen.json 全量镜像。
+                    strict=False, worklog_cache=None, only_keys=None,
+                    discovered_since_ms: int | None = None) -> list[dict]:
+    """从发现记录构建「扫描发现」表，支持按发现时间截断。
 
     这是发现层的总账——Worker 扫到的每个 issue 都在，含被规则否决和
     低分淘汰的。排序按发现时间倒序，表里最新的在最上面（飞书默认视图
@@ -217,6 +218,15 @@ def build_scan_rows(root, running_keys=(), published=None, pr_states=None, *,
         if strict:
             raise
         return []
+    from scout_v2.feishu_bitable import _timestamp
+
+    if discovered_since_ms is not None:
+        keys = seen if only_keys is None else only_keys
+        only_keys = tuple(key for key in keys if key in seen and
+                          (_timestamp((seen[key] or {}).get("first_seen")) or 0) >= discovered_since_ms)
+        if not only_keys:
+            return []
+
     queue = {}
     try:
         queue_root = root if strict or candidate_store_exists(root) else ROOT
@@ -230,8 +240,6 @@ def build_scan_rows(root, running_keys=(), published=None, pr_states=None, *,
     except (OSError, json.JSONDecodeError):
         if strict:
             raise
-
-    from scout_v2.feishu_bitable import _timestamp
 
     # Earlier competition aborts did not save the reason on the candidate.
     historical_reasons = {}

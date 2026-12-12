@@ -274,6 +274,34 @@ class TestSyncDiff:
         assert (out["created"], out["updated"], out["pruned"]) == (0, 1, 0)
         assert len(fake.records) == 2
 
+    def test_scan_retention_prunes_expired_rows_without_restoring_them_on_delta(self, fake, tmp_path):
+        state = tmp_path / "state"
+        state.mkdir(exist_ok=True)
+        recent = "2026-12-12T12:00:00+08:00"
+        expired = "2026-12-05T11:59:59+08:00"
+        boundary = "2026-12-05T12:00:00+08:00"
+        source = state / "seen.json"
+        source.write_text(json.dumps({
+            "a/b#1": {"first_seen": expired, "updated_at": recent},
+            "a/b#2": {"first_seen": boundary},
+            "a/b#3": {"first_seen": recent},
+        }), encoding="utf-8")
+        opts = dict(table_name=fb.SCAN_TABLE_NAME, fields=fb.SCAN_FIELDS,
+                    to_fields=fb.scan_row_to_fields, binding_key="scan_table_id",
+                    record_cache={}, allow_empty=True)
+        assert fb.sync_table(tmp_path, mp.build_scan_rows(tmp_path), **opts)["created"] == 3
+
+        cutoff = fb._timestamp(boundary)
+        rows = mp.build_scan_rows(tmp_path, discovered_since_ms=cutoff)
+        assert {r["key"] for r in rows} == {"a/b#2", "a/b#3"}
+        assert fb.sync_table(tmp_path, rows, **opts)["pruned"] == 1
+
+        delta = mp.build_scan_rows(tmp_path, only_keys={"a/b#1"}, discovered_since_ms=cutoff)
+        assert delta == []
+        assert fb.sync_table(tmp_path, delta, partial=True, full_reconcile=False, **opts)["pruned"] == 0
+        assert len(fake.records) == 2
+        assert "a/b#1" in json.loads(source.read_text(encoding="utf-8"))
+
     def test_unknown_empty_snapshot_keeps_old_rows(self, tmp_path, fake):
         fake.records = {"r1": {"键": "a/b#1"}}
         out = fb.sync_rows(tmp_path, [])

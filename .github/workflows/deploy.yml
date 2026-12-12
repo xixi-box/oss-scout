@@ -145,6 +145,8 @@ jobs:
             oss-scout:
               image: $IMAGE:${{ github.sha }}
               container_name: oss-scout
+              # Reap orphaned descendants of the long-running controller.
+              init: true
               restart: unless-stopped
               ports:
                 # 127.0.0.1 = 宿主机本机访问；172.17.0.1 = docker0 网桥，

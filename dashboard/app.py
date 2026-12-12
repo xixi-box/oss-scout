@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 SESSION_COOKIE = "os_session"
 SESSION_TTL = 7 * 24 * 3600
+SCAN_RETENTION_SECONDS = 7 * 24 * 3600
 
 
 def _secret(root: Path) -> bytes:
@@ -174,7 +175,8 @@ def _sync_bitables(root: Path, *, ds=None, activity_only=False, activity_cache=N
                     elif name == "scan":
                         running, published, pr_states = activity
                         rows = build(root, running, published, pr_states, strict=True,
-                                     worklog_cache=scan_log, only_keys=scan_keys)
+                                     worklog_cache=scan_log, only_keys=scan_keys,
+                                     discovered_since_ms=int((time.time() - SCAN_RETENTION_SECONDS) * 1000))
                     elif tracks_activity:
                         rows = build(root, activity[0])
                     else:
