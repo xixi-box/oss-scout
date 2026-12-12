@@ -53,7 +53,8 @@ def test_receipt_is_invisible_until_screening_and_single_result_is_partial(tmp_p
     from scout_v2 import feishu_bitable as fb
 
     feed = subscribe(tmp_path)
-    atomic_json_write(tmp_path / "state/seen.json", {"a/b#2": {"status": "rejected"}})
+    screened = {"status": "rejected", "first_seen": business_now().isoformat()}
+    atomic_json_write(tmp_path / "state/seen.json", {"a/b#2": screened})
     feed.take()
     monkeypatch.setattr(fb, "configured", lambda _: True)
     calls = []
@@ -67,7 +68,7 @@ def test_receipt_is_invisible_until_screening_and_single_result_is_partial(tmp_p
         service._sync_bitables(tmp_path, activity_cache=cache, table_names={"scan"})
         assert {row["key"] for row in calls[-1][0]} == {"a/b#2"}
         atomic_json_write(tmp_path / "state/seen.json", {
-            "a/b#1": {"status": "rejected"}, "a/b#2": {"status": "rejected"}})
+            "a/b#1": screened, "a/b#2": screened})
         service._sync_bitables(tmp_path, activity_cache=cache, table_names={"scan"},
                                full_reconcile=False, scan_keys={"a/b#1"})
         rows, options = calls[-1]
