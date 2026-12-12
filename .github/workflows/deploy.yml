@@ -31,6 +31,10 @@ on:
         default: main
         type: string
 
+concurrency:
+  group: acr-deploy-${{ vars.ALIYUN_ACR_IMAGE_NAME || github.event.repository.name }}
+  queue: max
+
 env:
   ALIYUN_ACR_REGISTRY: ${{ vars.ALIYUN_ACR_REGISTRY }}
   ALIYUN_ACR_USERNAME: ${{ vars.ALIYUN_ACR_USERNAME }}
@@ -261,11 +265,6 @@ jobs:
               lock.close()
           PY
           fi
-          # 清理同仓库旧镜像（保留本次 SHA 与 latest）。
-          # 只清 dangling 不够：带 tag 的历史版本会永久堆积（2026-10-27 磁盘打满事故）
-          KEEP_SHA="${{ github.sha }}"
-          docker images --format '{{.Repository}}:{{.Tag}}'             | grep "^$ALIYUN_ACR_REGISTRY/$ALIYUN_ACR_IMAGE_NAME:"             | grep -v ":$KEEP_SHA$" | grep -v ":latest$"             | xargs -r docker rmi -f > /dev/null 2>&1 || true
-          docker image prune -f > /dev/null 2>&1 || true
           docker compose -f "$DEPLOY_DIR/compose.yaml" ps || docker ps --format '{{.Names}} {{.Status}}' | head -5
 
       - name: Verify deployed runtime
@@ -291,3 +290,38 @@ jobs:
             sleep 10
           done
           exit 1
+
+      - name: Remove old images from the deployment server
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="$ALIYUN_ACR_REGISTRY/$ALIYUN_ACR_IMAGE_NAME"
+          protected_ids="$(docker image inspect --format '{{.Id}}' "$IMAGE:${{ github.sha }}")"
+          container_ids="$(docker container ls -aq)"
+          if [[ -n "$container_ids" ]]; then
+            mapfile -t containers <<< "$container_ids"
+            protected_ids+=$'\n'"$(docker container inspect --format '{{.Image}}' "${containers[@]}")"
+          fi
+          project_images="$(docker image ls "$IMAGE" --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}')"
+          while read -r ref id; do
+            [[ "${ref%:*}" == "$IMAGE" && "${ref##*:}" =~ ^([0-9a-f]{40}|latest)$ ]] || continue
+            grep -Fxq -- "$id" <<< "$protected_ids" && continue
+            docker image rm "$ref"
+          done <<< "$project_images"
+          docker image prune -f \
+            --filter "label=org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+
+  cleanup-acr:
+    name: Remove old ACR versions
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: deploy
+          persist-credentials: false
+      - name: Keep the deployed version
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          ACR_TAG_PREFIXES: '[""]'
+        run: python3 deploy/acr-retention.py
