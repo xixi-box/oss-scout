@@ -53,6 +53,18 @@ def test_machine_routes_keep_independent_authentication(client, monkeypatch):
     assert reply.status_code == 404
 
 
+def test_worker_can_read_effective_repository_participation(tmp_path, client, monkeypatch):
+    from scout_v2.roster import save_paused_repos
+
+    monkeypatch.setenv("CF_INGEST_TOKEN", "worker-token")
+    save_paused_repos(tmp_path, {"redis/go-redis"})
+    path = "/api/ingest/issues"
+    query = {"repo_participation": True}
+    assert client.post(path, json=query).status_code == 403
+    response = client.post(path, json=query, headers={"X-Ingest-Token": "worker-token"})
+    assert response.json() == {"paused": ["redis/go-redis"]}
+
+
 def test_controller_opens_sqlite_read_only(tmp_path):
     state = tmp_path / "state"
     state.mkdir()

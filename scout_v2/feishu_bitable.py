@@ -25,13 +25,18 @@ SCAN_TABLE_NAME = "扫描发现"
 LINK_FIELDS = [{"field_name": "键", "type": 1}]
 REPO_WEIGHT_FIELD = {"field_name": "仓库权重", "type": 2}
 MERGED_PR_FIELD = {"field_name": "已合并 PR", "type": 2, "property": {"formatter": "0"}}
-REPO_FIELDS = [*LINK_FIELDS, REPO_WEIGHT_FIELD, MERGED_PR_FIELD, {"field_name": "开放 PR", "type": 2}]
+REPO_PARTICIPATION = "参与状态"
+REPO_SCANNING = "扫描与贡献"
+REPO_TRACK_ONLY = "仅跟踪存量 PR"
 DATE_FORMAT = {"date_formatter": "yyyy-MM-dd HH:mm"}
 def _status_field(name: str, colors: dict[str, int]) -> dict:
     return {"field_name": name, "type": 3, "property": {"options": [
         {"name": value, "color": color} for value, color in colors.items()
     ]}}
 
+
+REPO_FIELDS = [*LINK_FIELDS, REPO_WEIGHT_FIELD, MERGED_PR_FIELD, {"field_name": "开放 PR", "type": 2},
+               _status_field(REPO_PARTICIPATION, {REPO_SCANNING: 34, REPO_TRACK_ONLY: 43})]
 
 PR_FIELDS = [*LINK_FIELDS, {"field_name": "标题", "type": 1},
              _status_field("PR 状态", {"open": 34, "merged": 40, "closed": 43}),
@@ -130,7 +135,7 @@ def repo_row_to_fields(row: dict) -> dict:
     return {"键": link_key(row["repo"], "repo"),
             "仓库权重": row.get("repo_weight", 0),
             "仓库类型": "荣誉仓库" if row.get("pool") == "honor" else "正式仓库",
-            "参与状态": "扫描与贡献" if row.get("issue_scan", True) else "仅跟踪存量 PR",
+            REPO_PARTICIPATION: REPO_SCANNING if row.get("issue_scan", True) else REPO_TRACK_ONLY,
             "用途": row.get("purpose") or None,
             "已合并 PR": int(row.get("merged_by_us", 0)),
             "开放 PR": row.get("open_by_us"),
@@ -383,7 +388,9 @@ def sync_table(root: Path, rows: list[dict], *, table_name: str, fields: list,
     repo_sync = table_name == REPO_TABLE_NAME and record_cache is None
     if repo_sync:
         from .repo_weights import save_repo_weights
-        from .roster import repo_key
+        from .roster import paused_repos, repo_key, save_paused_repos
+        previously_paused = paused_repos(root)
+        paused = set()
         weights = {}
     for row in rows:
         values = to_fields(row)
@@ -396,6 +403,16 @@ def sync_table(root: Path, rows: list[dict], *, table_name: str, fields: list,
             if remote_weight is not None:
                 # Leave the editable cell out of updates to other columns.
                 values.pop("仓库权重")
+            if row.get("pool") == "formal" and values[REPO_PARTICIPATION] == REPO_SCANNING:
+                remote_status = hit[1].get(REPO_PARTICIPATION) if hit else None
+                if remote_status in (REPO_SCANNING, REPO_TRACK_ONLY):
+                    if remote_status == REPO_TRACK_ONLY:
+                        paused.add(repo_key(key))
+                    # As with weights, a valid selection is owned by the user.
+                    values.pop(REPO_PARTICIPATION)
+                elif repo_key(key) in previously_paused:
+                    paused.add(repo_key(key))
+                    values[REPO_PARTICIPATION] = REPO_TRACK_ONLY
         desired = digest(values) if record_cache is not None else _fingerprint(values)
         if hit is None:
             to_create.append({"fields": values})
@@ -452,6 +469,7 @@ def sync_table(root: Path, rows: list[dict], *, table_name: str, fields: list,
 
     if repo_sync and not partial and (rows or allow_empty):
         save_repo_weights(root, weights)
+        save_paused_repos(root, paused)
 
     return {"created": len(to_create), "updated": len(to_update),
             "skipped": len(rows) - len(to_create) - len(to_update),

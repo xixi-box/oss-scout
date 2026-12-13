@@ -53,6 +53,36 @@ test('new repositories do not inherit a stale shared watermark', async t => {
   assert.equal(JSON.parse(env.stored.get('diag')).ok_repos, 2);
 });
 
+test('paused repositories skip discovery and resume with their previous cursor', async t => {
+  t.after(() => mock.restoreAll());
+  const env = setup({ watermarks: JSON.stringify({ 'a/b': OLD, 'c/d': OLD }) });
+  env.REPOS = 'A/B,c/d';
+  env.REPO_PARTICIPATION = '1';
+  let paused = ['a/b'];
+  const queries = [];
+  mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (url === env.INGEST_URL) {
+      assert.equal(body.repo_participation, true);
+      assert.equal(options.headers['X-Ingest-Token'], env.INGEST_TOKEN);
+      return paused === null ? response({}, 503) : response({paused});
+    }
+    queries.push(body.query);
+    const aliases = [...body.query.matchAll(/(r\d+): repository/g)];
+    return response({data: Object.fromEntries(aliases.map(match => [match[1], gqlPage()]))});
+  });
+
+  await worker.pollOnce(env);
+  assert.doesNotMatch(queries[0], /name:"B"/);
+  assert.match(queries[0], /name:"d"/);
+  paused = null;
+  await worker.pollOnce(env);
+  assert.doesNotMatch(queries[1], /name:"B"/);
+  paused = [];
+  await worker.pollOnce(env);
+  assert.match(queries[2], /name:"B"/);
+});
+
 test('changed issues follow pagination before advancing the repository watermark', async t => {
   t.after(() => mock.restoreAll());
   const env = setup({ watermarks: JSON.stringify({ 'a/b': OLD }) });

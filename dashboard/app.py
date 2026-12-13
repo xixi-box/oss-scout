@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from scout_v2.roster import monitored_repo as modifiable_repo
-from scout_v2.roster import scans_issues
+from scout_v2.roster import paused_repos, scans_issues
 from scout_v2.feishu_bitable import PR_RECORD_SYNC_SECONDS, FULL_TABLE_SYNC_SECONDS
 from scout_v2.candidate_store import CANDIDATE_SOURCES, candidate_items, candidate_source, get_candidate, read_candidates
 
@@ -432,7 +432,7 @@ def create_app(root: Path | None = None, gh_runner=None,
                         if attempts:
                             _audit(root, "intake_retry_start", key, f"retry {attempts}")
                         item = json.loads(payload)
-                        if not scans_issues(item["repo"]):
+                        if not scans_issues(item["repo"], root):
                             finish_blocked(inbox, key, version, "仓库未参与新增 Issue 扫描")
                             continue
                         with _inflight_lock:
@@ -795,6 +795,10 @@ def create_app(root: Path | None = None, gh_runner=None,
             body = json.loads((await request.body()) or b"{}")
         except Exception:  # noqa: BLE001
             return JSONResponse({"detail": "bad json"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"detail": "bad json"}, status_code=400)
+        if body.get("repo_participation") is True:
+            return {"paused": sorted(await asyncio.to_thread(paused_repos, root))}
         items = body.get("issues")
         if not isinstance(items, list):
             return JSONResponse({"detail": "issues must be a list"}, status_code=400)
@@ -817,7 +821,7 @@ def create_app(root: Path | None = None, gh_runner=None,
                     continue
                 repo, number, reason = (event.get(k) for k in ("repo", "number", "reason"))
                 if (isinstance(repo, str) and type(number) is int and number > 0
-                        and isinstance(reason, str) and reason in reasons and scans_issues(repo)):
+                        and isinstance(reason, str) and reason in reasons and scans_issues(repo, root)):
                     records.append({"ts": stamp.isoformat(), "action": "pipeline_coarse_screen",
                                     "target": f"{repo}#{number}", "result": reason})
             def store_telemetry():

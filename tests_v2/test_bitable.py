@@ -186,6 +186,35 @@ class TestSyncDiff:
         fb.sync_table(tmp_path, rows, **kwargs)
         assert fake.records["r1"]["仓库权重"] == repo_weights(tmp_path)["a/b"] == 1
 
+
+    def test_repo_participation_can_pause_and_resume_only_formal_repositories(self, tmp_path, fake):
+        from scout_v2.roster import monitored_repo, paused_repos, scans_issues
+
+        formal = "redis/go-redis"
+        rows = [{"repo": formal, "pool": "formal", "issue_scan": True},
+                {"repo": "clickhouse/clickhouse", "pool": "honor", "issue_scan": False}]
+        kwargs = dict(table_name=fb.REPO_TABLE_NAME, fields=fb.REPO_FIELDS,
+                      to_fields=fb.repo_row_to_fields, binding_key="repo_table_id")
+        fb.sync_table(tmp_path, rows, **kwargs)
+        field = next(field for field in fb.REPO_FIELDS if field["field_name"] == fb.REPO_PARTICIPATION)
+        assert field["type"] == 3
+        assert fake.records["r1"][fb.REPO_PARTICIPATION] == fb.REPO_SCANNING
+
+        fake.records["r1"][fb.REPO_PARTICIPATION] = fb.REPO_TRACK_ONLY
+        fake.records["r2"][fb.REPO_PARTICIPATION] = fb.REPO_SCANNING
+        assert fb.sync_table(tmp_path, rows, **kwargs)["updated"] == 1
+        assert fake.records["r2"][fb.REPO_PARTICIPATION] == fb.REPO_TRACK_ONLY
+        assert paused_repos(tmp_path) == {formal}
+        assert monitored_repo(formal) and not scans_issues(formal.upper(), tmp_path)
+
+        del fake.records["r1"][fb.REPO_PARTICIPATION]
+        fb.sync_table(tmp_path, rows, **kwargs)
+        assert fake.records["r1"][fb.REPO_PARTICIPATION] == fb.REPO_TRACK_ONLY
+        fake.records["r1"][fb.REPO_PARTICIPATION] = fb.REPO_SCANNING
+        assert fb.sync_table(tmp_path, rows, **kwargs)["updated"] == 0
+        assert scans_issues(formal, tmp_path)
+        assert paused_repos(tmp_path) == set()
+
     def test_candidate_weight_numeric_readback_does_not_rewrite_unchanged_row(self, tmp_path, fake):
         row = {"key": "a/b#1", "title": "Fix parser", "queue_state": "暂存", "repo_weight": 1}
         options = dict(table_name=fb.CAND_TABLE_NAME, fields=fb.CAND_FIELDS,

@@ -19,12 +19,17 @@ from scout_v2.state_store import business_now
 def verify_feishu_repos(root: Path) -> dict:
     from scout_v2 import feishu_bitable as fb
     from scripts.monitor_prs import build_repo_rows
+    from scout_v2.roster import paused_repos, repo_key
 
     table_id = fb.load_binding(root).get("repo_table_id")
     if not table_id or not fb.configured(root):
         raise SystemExit("Feishu repository table binding is not ready")
     rows = build_repo_rows(root)
+    paused = paused_repos(root)
     expected = {row["repo"].lower(): fb.repo_row_to_fields(row) for row in rows}
+    for repo, fields in expected.items():
+        if repo_key(repo) in paused:
+            fields[fb.REPO_PARTICIPATION] = fb.REPO_TRACK_ONLY
     records = list(fb.record_pages(fb._binding_app_token(root), table_id))
     labels = [fb._key_label((row.get("fields") or {}).get("键")).lower() for row in records]
     actual = set(labels)
@@ -39,7 +44,7 @@ def verify_feishu_repos(root: Path) -> dict:
     return {"rows": len(labels), "exact_match": True,
             "formal": sum(r["pool"] == "formal" for r in rows),
             "honor": sum(r["pool"] == "honor" for r in rows),
-            "issue_scanning": sum(r["issue_scan"] for r in rows)}
+            "issue_scanning": sum(f[fb.REPO_PARTICIPATION] == fb.REPO_SCANNING for f in expected.values())}
 
 
 def inspect(root: Path) -> dict:

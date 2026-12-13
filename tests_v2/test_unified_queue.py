@@ -111,6 +111,33 @@ def test_drain_ranks_eligible_candidates_by_live_repo_weight_then_fifo(queue_roo
         "a/b#1", "c/d#2", "C/D#3", "e/f#4"]
 
 
+def test_paused_repo_is_skipped_in_normal_and_manual_dispatch(queue_root):
+    from scout_v2.roster import save_paused_repos
+
+    repo = "redis/go-redis"
+    key = f"{repo}#1"
+    running = f"{repo}#2"
+    stamp = "2026-11-12T01:00:00+08:00"
+    entry = {"id": key, "repo": repo, "number": 1, "status": "staged",
+             "discovered_at": stamp, "staged_at": stamp, "eligible_at": stamp,
+             "ai_verdict": {"usable": True}, "direct_start_reserved_at": stamp}
+    other = {"id": running, "status": "running", "dispatch_job_id": "in-flight"}
+    write_queue(queue_root, {key: entry, running: other})
+    assert [row["id"] for row in pipeline.drain_ai_graded(queue_root)] == [key]
+    save_paused_repos(queue_root, {repo})
+
+    assert pipeline.drain_ai_graded(queue_root) == []
+    assert pipeline.drain_ai_graded(queue_root, rescreen=True) == []
+    assert pipeline.candidate_pipeline(queue_root, entry)["abort"] == "repository paused for new repairs"
+    with state_store.queue_transaction(queue_root) as queue:
+        assert queue[running] == other
+        assert queue[key]["status"] == "staged"
+        assert "direct_start_reserved_at" not in queue[key]
+
+    save_paused_repos(queue_root, set())
+    assert [row["id"] for row in pipeline.drain_ai_graded(queue_root)] == [key]
+
+
 def test_schedule_snapshots_history_once_and_survives_restart(queue_root, monkeypatch):
     history = {"status": "staged", "discovered_at": "2026-11-11T01:00:00+08:00",
                "staged_at": "2026-11-11T01:00:00+08:00",

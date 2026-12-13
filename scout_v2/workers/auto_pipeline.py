@@ -37,7 +37,7 @@ from ..git_host import (ISSUE_CLAIM_MESSAGE, RE_CLAIM, assignment_facts, gh_page
 from ..job_router import JobRouter, RouterConfig
 from ..repo_policy import PolicyEngine
 from ..schemas import Job, Result
-from ..roster import monitored_repo
+from ..roster import monitored_repo, paused_repos, repo_key
 from ..state_store import ClaimLedger, Worklog, queue_transaction, business_day, business_now, atomic_json_write
 from ..state_store import publication_quota_remaining, candidate_fifo_key, candidate_execution_lock
 from .quality_gate import verify_result
@@ -709,6 +709,10 @@ def candidate_pipeline(root: Path, entry: dict, *, max_files: int = 6, rescreen:
                         return {"id": key, "abort": "dispatcher busy"}
                     work = {**entry, **(latest or {})}
                     repo = work.get("repo") or key.rsplit("#", 1)[0]
+                    if repo_key(repo) in paused_repos(root):
+                        if latest is not None:
+                            latest.pop("direct_start_reserved_at", None)
+                        return {"id": key, "abort": "repository paused for new repairs"}
                     backed = {candidate.lower() for candidate in ledger.reserved_candidates()}
                     unbacked = sum(k != key and k.lower() not in backed
                                    and bool(e.get("direct_start_reserved_at") or e.get("dispatch_started_at")
@@ -1743,9 +1747,10 @@ def drain_ai_graded(root: Path, limit: int = 3, dry_run: bool = True,
         finally:
             ledger.close()
     ordered = _order_candidates(eligible, expired_out=expired, refill_day=refill_day)
+    paused = paused_repos(root)
+    ordered = [item for item in ordered if repo_key(item[1].get("repo", "")) not in paused]
     if ordered:
         from ..repo_weights import repo_weights
-        from ..roster import repo_key
 
         weights = repo_weights(root)
         # Python's stable sort preserves the existing FIFO for equal weights.

@@ -183,9 +183,39 @@ async function issueBatch(env, repos, marks, now, budget) {
   return result;
 }
 
+async function pausedRepositories(env, budget) {
+  if (env.REPO_PARTICIPATION !== "1" || !env.INGEST_URL || !env.INGEST_TOKEN) return new Set();
+  const key = "repo_participation";
+  const cached = await readMap(env, key).catch(error => {
+    console.warn("Repository participation cache read failed", String(error));
+    return {};
+  });
+  let paused;
+  try {
+    const response = await request(env.INGEST_URL, { method: "POST",
+      headers: {"Content-Type": "application/json", "X-Ingest-Token": env.INGEST_TOKEN},
+      body: JSON.stringify({repo_participation: true}) }, budget);
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    ({paused} = await response.json());
+    if (!Array.isArray(paused) || !paused.every(repo =>
+      typeof repo === "string" && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo))) {
+      throw new Error("Invalid repository participation response");
+    }
+  } catch (error) {
+    console.warn("Repository participation refresh failed", String(error));
+    return new Set(cached.paused || []);
+  }
+  if (JSON.stringify(paused) !== JSON.stringify(cached.paused)) {
+    await env.SEEN.put(key, JSON.stringify({paused})).catch(error =>
+      console.warn("Repository participation cache write failed", String(error)));
+  }
+  return new Set(paused);
+}
+
 async function pollIssues(env, now, budget, memory = {}) {
-  const repos = (env.REPOS || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (!repos.length) return;
+  const paused = await pausedRepositories(env, budget);
+  const repos = (env.REPOS || "").split(",").map(s => s.trim())
+    .filter(repo => repo && !paused.has(repo.toLowerCase()));
   const marks = await readMap(env, "watermarks");
   // On durable checkpoint ticks scan from the old KV cursor as before; this
   // catches delayed indexing missed by a warm isolate's shorter overlap.
