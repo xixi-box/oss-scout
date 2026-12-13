@@ -24,6 +24,16 @@ _SHIM_EXE_RE = re.compile(r'"([^"]+\.exe)"', re.IGNORECASE)
 # CLI 文本模式会输出 ANSI 颜色；转成日志/detail 前清掉
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 MODEL_COMMUNICATION_RETRY_PREFIX = "Agent temporary communication failure:"
+EMPTY_RESPONSE = "empty response (no text events)"
+# Text-mode OpenCode can exit zero after printing only its build banner and tool
+# progress to stderr. Only classify that shape or a completely silent exit.
+_OPEN_CODE_PROGRESS = re.compile(r"(?m)^>\s*build\s*·|^\s*[→←]\s+\w+")
+_OPEN_CODE_HARD_ERROR = re.compile(
+    r"(?im)^\s*(?:error|fatal|authenticationerror|apierror)\b|"
+    r"\b(?:http(?: error)?|status(?:[ _]?code)?)[ :={}\"']+(?:401|403|429)\b|"
+    r"\b(?:invalid api key|no credits remaining|insufficient quota|"
+    r"content was flagged|model not found)\b"
+)
 
 
 def _strip_ansi(text: str) -> str:
@@ -166,7 +176,8 @@ class OpenCodeClient:
             except FileNotFoundError:
                 return False, "opencode binary not found"
             except subprocess.TimeoutExpired as exc:
-                self._save_diagnostics(cmd, exc.stdout, exc.stderr, None, started, timed_out=True)
+                self._save_diagnostics(cmd, exc.stdout, exc.stderr, None, started,
+                                       attempt=attempt + 1, response_kind="timeout", timed_out=True)
                 # 超时也要把已经产生的输出带回去。2026-10-30 实测：pulumi 是 Go
                 # 大仓库，agent 跑了整 20 分钟（正好撞上 timeout）然后返回一句
                 # 固定字符串，完全看不出它卡在哪一步——是还在探索、还是在等权限。
@@ -182,10 +193,31 @@ class OpenCodeClient:
                 reason = (f"agent timed out after {self.timeout}s"
                           + (f"; last output: {tail}" if tail else "; no output captured"))
                 return False, reason
-            self._save_diagnostics(cmd, p.stdout, p.stderr, p.returncode, started)
             ok, detail = self._parse_events(p.stdout, p.stderr, p.returncode)
+            stderr = _strip_ansi(p.stderr or "").strip()
+            empty_response = not ok and detail == EMPTY_RESPONSE
+            tool_progress = bool(empty_response and _OPEN_CODE_PROGRESS.search(stderr))
+            interrupted = (empty_response and not self.read_only and not _OPEN_CODE_HARD_ERROR.search(stderr)
+                           and (not stderr or tool_progress))
+            response_kind = ("interrupted_empty_response" if interrupted else
+                             "empty_response" if empty_response else "output" if ok else "error")
+            self._save_diagnostics(cmd, p.stdout, p.stderr, p.returncode, started,
+                                   attempt=attempt + 1, response_kind=response_kind)
             if ok:
                 return True, detail
+            if empty_response:
+                summary = (f"OpenCode {detail}; exit={p.returncode}; "
+                           f"stdout_chars={len(p.stdout or '')}; stderr_chars={len(p.stderr or '')}; "
+                           f"elapsed={time.time() - started:.1f}s; "
+                           f"stderr_tool_progress={'yes' if tool_progress else 'no'}")
+                if interrupted:
+                    # Retry through the controller after remote completion and
+                    # publication checks. A fresh repair starts with a clean tree.
+                    return False, f"{MODEL_COMMUNICATION_RETRY_PREFIX} {summary}"
+                if stderr:
+                    from .delivery_materials import redact_log
+                    summary += f"; stderr tail: {redact_log(stderr[-400:])}"
+                return False, summary
             last = (ok, detail)
             # 本机 TLS 抖动是常态：证书/握手/EOF 类瞬时错误有限重试；
             # 401/403 认证错误绝不重试（停链语义归调用方）
@@ -196,7 +228,8 @@ class OpenCodeClient:
                 return last
         return False, MODEL_COMMUNICATION_RETRY_PREFIX + " " + last[1]
 
-    def _save_diagnostics(self, command, stdout, stderr, returncode, started, *, timed_out=False):
+    def _save_diagnostics(self, command, stdout, stderr, returncode, started, *,
+                          attempt: int, response_kind: str, timed_out=False):
         """Retain full redacted CLI output for every attempt, including timeouts."""
         if self.diagnostics_dir is None:
             return
@@ -211,7 +244,9 @@ class OpenCodeClient:
                 (folder / f"opencode-{stamp}.{name}.log").write_text(redact_log(text(output)), encoding="utf-8")
             with (folder / "opencode-commands.jsonl").open("a", encoding="utf-8") as log:
                 log.write(json.dumps({"command": [redact_log(str(arg)) for arg in command],
-                    "returncode": returncode, "timed_out": timed_out,
+                    "returncode": returncode, "timed_out": timed_out, "attempt": attempt,
+                    "response_kind": response_kind,
+                    "stdout_chars": len(text(stdout)), "stderr_chars": len(text(stderr)),
                     "started_at_epoch": started, "elapsed_seconds": round(time.time() - started, 3),
                     "stdout_file": f"opencode-{stamp}.stdout.log",
                     "stderr_file": f"opencode-{stamp}.stderr.log"}, ensure_ascii=False) + "\n")
@@ -250,7 +285,7 @@ class OpenCodeClient:
             # 修复场景的关键产物是文件改动，caller 会以 git diff 为准；
             # 这里只要拿到非空文本即视为成功，避免把好结果误判成 empty。
             out = _strip_ansi(stdout or "").strip()
-        return (True, out[:4000]) if out else (False, "empty response (no text events)")
+        return (True, out[:4000]) if out else (False, EMPTY_RESPONSE)
 
     @staticmethod
     def _format_error(ev: dict) -> str:

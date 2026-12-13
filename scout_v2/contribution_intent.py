@@ -57,9 +57,23 @@ def prose_clauses(text: str) -> list[str]:
     return [part.strip() for part in re.split(r"[。！？\n]|(?<=[.!?])\s+|[,，;；]", text) if part.strip()]
 
 
+_THANKS_FOR_TAKING_OVER = re.compile(
+    r"\b(?:thanks|thank\s+you)\s+for\s+(?:taking\s+(?:this|it)(?:\s+on)?|"
+    r"picking\s+(?:this|it)\s+up|working\s+on\s+(?:this|it|a\s+fix))\b"
+    r"|(?:谢谢|感谢)(?:您|你们?)(?:愿意|已经|正在)?(?:接手|认领|修复|处理)(?:这个问题|这个|这件事)?",
+    re.I,
+)
+
+
 def claim_evidence(text: str, *, pattern=RE_WORK_INTENT) -> list[str]:
-    return [part[:300] for part in prose_clauses(text)
-            if not _NEGATED.search(part) and (pattern.search(part) or RE_WORK_INTENT.search(part))][:5]
+    evidence = []
+    for part in prose_clauses(text):
+        remaining = _THANKS_FOR_TAKING_OVER.sub("", part)
+        if not _NEGATED.search(remaining) and (pattern.search(remaining) or RE_WORK_INTENT.search(remaining)):
+            evidence.append(part[:300])
+            if len(evidence) == 5:
+                break
+    return evidence
 
 
 def self_fix_evidence(text: str) -> list[str]:

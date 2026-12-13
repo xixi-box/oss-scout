@@ -8,6 +8,8 @@ from scout_v2.state_store import ClaimLedger, business_now
 from scout_v2.workers import auto_pipeline as pipeline
 from scout_v2.workers.codex_client import CODEX_COMMUNICATION_RETRY_PREFIX
 
+from scout_v2.workers.opencode_client import MODEL_COMMUNICATION_RETRY_PREFIX
+
 TZ = "Asia/Shanghai"
 FAILURE = CODEX_COMMUNICATION_RETRY_PREFIX + " operation=sync; lease renewal deadline exceeded"
 
@@ -29,7 +31,9 @@ def writer(tmp_path):
 @pytest.mark.parametrize("recovery",[False,True])
 @pytest.mark.parametrize("failure", [FAILURE, "codex repair run failed: Codex start/result error: TimeoutError",
                                     "codex repair run failed: Codex login broker returned 503",
-                                    "controller communication unavailable: issue snapshot download TimeoutError"])
+                                    "controller communication unavailable: issue snapshot download TimeoutError",
+                                    MODEL_COMMUNICATION_RETRY_PREFIX + " OpenCode empty response (no text events); "
+                                    "exit=0; stdout_chars=0; stderr_chars=74; elapsed=172.7s; stderr_tool_progress=yes"])
 def test_completed_unpublished_communication_failure_is_staged_with_retry_authorization(tmp_path,monkeypatch,recovery,failure):
     key,ledger=writer(tmp_path)
     result={"job_id":"job-one","outcome":"failed","unverified_items":[failure]}

@@ -116,6 +116,40 @@ def test_openai_run_uses_native_provider_and_medium(monkeypatch):
     assert client.run("openai/gpt-6.2-sol#medium", "prompt") == (True, "OK")
 
 
+@pytest.mark.parametrize("stderr,retryable", [
+    ("", True),
+    ("\n> build · deepseek-v4.1-flash\n\n→ Read OSSCOUT_TASK.md\n", True),
+    ("→ Read web/src/utils/chat.ts\n", True),
+    ("> build · deepseek-v4.1-flash\n→ Read model/parsers/parser.go\nparser_test.go:403: t.Run(\"starts in thinking state\")\nPASS\n", True),
+    ("> build · deepseek-v4.1-flash\nError: You have no credits remaining", False),
+    ("HTTP 401 invalid API key", False),
+    ("→ Read OSSCOUT_TASK.md\nHTTP 429", False),
+    ("unexpected diagnostic from another process", False),
+])
+def test_opencode_classifies_clean_empty_exit_without_retrying_in_place(tmp_path, monkeypatch, stderr, retryable):
+    from subprocess import CompletedProcess
+    from scout_v2.workers import opencode_client as oc
+
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        return CompletedProcess(cmd, 0, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(oc.subprocess, "run", run)
+    ok, detail = OpenCodeClient(diagnostics_dir=tmp_path).run("opencode-go/fixture", "task")
+    assert not ok and len(calls) == 1
+    assert detail.startswith(oc.MODEL_COMMUNICATION_RETRY_PREFIX) is retryable
+    assert "exit=0; stdout_chars=0" in detail
+    if not retryable:
+        assert stderr in detail
+    diagnostic = json.loads((tmp_path / "opencode-commands.jsonl").read_text())
+    assert diagnostic["response_kind"] == ("interrupted_empty_response" if retryable else "empty_response")
+    assert diagnostic["attempt"] == 1
+    assert diagnostic["stdout_chars"] == 0 and diagnostic["stderr_chars"] == len(stderr)
+    assert (tmp_path / diagnostic["stderr_file"]).read_text(encoding="utf-8") == stderr
+
+
 def test_hosted_validation_does_not_promote_failed_or_superseded_key(tmp_path, monkeypatch):
     from scout_v2 import console_models as cm, openai_validation as validation
 

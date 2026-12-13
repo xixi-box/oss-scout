@@ -67,6 +67,23 @@ class TestBodyScan:
         assert r.has_claim_signal is False
         assert r.complete is True
 
+    @pytest.mark.parametrize("comment,claimed", [
+        ("Thanks for taking this on. I'll leave the implementation with you to avoid duplicating it. "
+         "The worker-state explanation is still a hypothesis; please include the reproducer.", False),
+        ("Thank you for working on this, I'll submit a separate fix for this issue.", True),
+        ("Thanks for taking this on and I'll implement the fix myself.", True),
+        ("I'm taking this on.", True),
+        ("感谢你接手这个问题，麻烦附上复现用例。", False),
+        ("感谢你修复这个问题，我会提交补丁。", True),
+    ])
+    def test_reply_acknowledging_existing_claim(self, monkeypatch, comment, claimed):
+        r = _recheck(monkeypatch, comments=[
+            {"user": {"login": "xixi-box"}, "body": git_host.ISSUE_CLAIM_MESSAGE},
+            {"user": {"login": "reporter"}, "author_association": "NONE", "body": comment},
+        ])
+        assert r.complete
+        assert r.has_claim_signal is claimed
+
     def test_bot_authored_body_ignored(self, monkeypatch):
         issue = dict(CLEAN_ISSUE, user={"login": "ops-bot"},
                      author_association="NONE",
