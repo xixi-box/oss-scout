@@ -245,6 +245,19 @@ def _source_metadata(job: dict) -> dict:
     return source
 
 
+def human_review_publication_hold(upstream: str) -> dict | None:
+    """WeKnora contributions must be reviewed and confirmed individually.
+
+    Runner/job fields, retries and verified tests do not attest personal review.
+    Keep the artifacts for a separate, contributor-controlled submission.
+    """
+    if upstream.strip().casefold() != "tencent/weknora":
+        return None
+    reason = "WeKnora 新 PR 须由贡献者逐项人工审查并确认；已阻止自动发布"
+    return {"ok": False, "created": False, "failure_kind": "human_review_required",
+            "error": reason, "coarse_reason": reason}
+
+
 def preserve_verified_bundle(job_dict: dict, out_dir: Path, publish_result: dict) -> dict:
     """Save a verified, allowlisted bundle; never copy credentials or a workspace.
 

@@ -80,6 +80,42 @@ def test_exact_verified_patch_can_be_delivered_by_either_agent(delivered, monkey
     assert publish_remote.publish_from_env(payload, repo, out)["ok"]
 
 
+def test_weknora_delivery_is_retained_without_publication(delivered, monkeypatch):
+    repo, out, payload, _ = delivered
+    payload["repo"] = "Tencent/WeKnora"
+    payload["publish"].update(upstream="tencent/WEKNORA", manual_approval=True)
+    before = (out / "change.patch").read_bytes()
+    for name in ("publish", "refresh_publication_evidence", "_run"):
+        monkeypatch.setattr(publish_remote, name, lambda *_a, **_kw: pytest.fail("must not publish"))
+    assert publish_remote.publish_from_env(payload, repo, out) is None
+    receipt = json.loads((out / "publish.json").read_bytes())
+    assert receipt["ok"] is False and receipt["failure_kind"] == "human_review_required"
+    assert receipt["coarse_reason"] and "pr" not in receipt
+    assert (out / "verified-delivery" / "change.patch").read_bytes() == before
+    assert json.loads((out / "archive-status.json").read_bytes())["ok"] is True
+
+
+def test_weknora_direct_and_legacy_publish_fail_closed(tmp_path, monkeypatch):
+    from scout_v2.workers import auto_pipeline
+
+    def forbidden(*_a, **_kw):
+        pytest.fail("must stop before fork, subprocess, or workspace changes")
+
+    monkeypatch.setattr(publish_remote, "_ensure_fork", forbidden)
+    monkeypatch.setattr(publish_remote, "_run", forbidden)
+    monkeypatch.setattr(auto_pipeline, "_git_retry", forbidden)
+    monkeypatch.setattr(auto_pipeline, "_fork_of", forbidden)
+    result = publish_remote.publish(tmp_path, tmp_path / "change.patch", {
+        "upstream": " TENCENT/WeKnora ", "push_repo": "xixi-box/WeKnora",
+        "title": "fix", "branch": "fix/test", "manual_approval": True,
+    })
+    assert result["failure_kind"] == "human_review_required"
+    summary = {}
+    assert auto_pipeline._publish_pr(tmp_path, {"repo": "Tencent/WeKnora"}, "a" * 40,
+                                    tmp_path / "change.patch", summary) is None
+    assert summary["abort"] == result["error"]
+
+
 def test_spec_kit_recovered_patch_keeps_original_agent_attribution(monkeypatch, tmp_path):
     from scout_v2.workers import delivery_recovery
 

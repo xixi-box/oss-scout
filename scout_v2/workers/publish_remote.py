@@ -22,7 +22,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from .publication_guard import refresh_publication_evidence, preserve_verified_bundle
+from .publication_guard import (
+    human_review_publication_hold, refresh_publication_evidence, preserve_verified_bundle,
+)
 
 
 def _ensure_fork(push_repo: str, token: str, upstream: str = "") -> str | None:
@@ -111,6 +113,8 @@ def publish(repo_dir: Path, patch_file: Path, publish_cfg: dict) -> dict:
     if not (push_repo and upstream and branch and title):
         return {"ok": False, "error": "publish config incomplete "
                                       "(need push_repo/upstream/branch/title)"}
+    if hold := human_review_publication_hold(upstream):
+        return hold
     if upstream.lower() == "github/spec-kit" and not publish_cfg.get("assisted_by"):
         return {"ok": False, "error": "Spec Kit requires agent attribution before publication"}
     assignment_rule = publish_cfg.get("assignment_rule") or {}
@@ -317,7 +321,8 @@ def publish_from_env(job_dict: dict, repo_dir: Path, out_dir: Path) -> dict | No
         except (OSError, ValueError, KeyError, TypeError):
             return {"ok": False, "error": "Spec Kit agent attribution is unavailable"}
         cfg["body"] += "\n\n" + disclosure
-    evidence = refresh_publication_evidence(job_dict, cfg)
+    hold = human_review_publication_hold(upstream)
+    evidence = hold if hold is not None else refresh_publication_evidence(job_dict, cfg)
     (out_dir / "publication-evidence.json").write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     if not evidence.get("ok"):
@@ -338,6 +343,10 @@ def publish_from_env(job_dict: dict, repo_dir: Path, out_dir: Path) -> dict | No
     saved = preserve_verified_bundle(archive_job, out_dir, result)
     (out_dir / "archive-status.json").write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
     print("##OSSCOUT_PUBLISH##" + json.dumps(result, ensure_ascii=False))
+    # A hold with a saved artifact is a completed preparation, not a runner
+    # failure. The receipt remains a non-publication for the controller.
+    if hold is not None and saved.get("ok"):
+        return None
     return result
 
 

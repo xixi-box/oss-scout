@@ -1389,7 +1389,12 @@ def _publish_pr(root: Path, entry: dict, base_sha: str, patch_file: Path,
     这里需要一次 clone（要 push），用 blob:none 浅克隆并立即清理；
     失败即返回 None（由调用方释放认领）。
     """
+    from .publication_guard import human_review_publication_hold
+
     repo = entry["repo"]
+    if hold := human_review_publication_hold(repo):
+        summary["abort"] = hold["error"]
+        return None
     number = entry["number"]
     push_repo = _fork_of(repo)
     tmp = Path(tempfile.mkdtemp(prefix="publish-"))
